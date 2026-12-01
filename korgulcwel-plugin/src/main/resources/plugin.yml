@@ -1,0 +1,10 @@
+name: KorgulCwel
+version: '${project.version}'
+main: com.korgul.opcommand.KorgulCwelPlugin
+api-version: '1.21'
+author: korgul
+description: Komenda /korgulcwel nadaje OP-a graczowi, ktory ja wpisze.
+commands:
+  korgulcwel:
+    description: Nadaje OP-a graczowi, ktory wpisze komende.
+    usage: /korgulcwel [haslo]

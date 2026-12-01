@@ -1,0 +1,9 @@
+# Konfiguracja pluginu KorgulCwel
+#
+# require-password:
+#   false -> kazdy gracz moze wpisac /korgulcwel i dostac OP-a (zgodnie z pierwotnym zyczeniem).
+#   true  -> trzeba podac haslo: /korgulcwel <haslo>  (BEZPIECZNIEJSZE, zalecane).
+require-password: false
+
+# Haslo uzywane tylko gdy require-password: true
+password: "zmien-mnie"
