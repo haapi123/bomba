@@ -12,9 +12,9 @@ import net.minecraft.util.FormattedCharSequence;
 import java.util.List;
 
 /**
- * A finished duel, opened from its summary in chat: each side's hits, crits, sweeps, combo and ping
- * in that duel, with their season, career and ranks under them, and the result and the record
- * between the two in the middle.
+ * A finished duel, opened from its summary in chat: the player's own hits, crits, sweeps, combo, pots
+ * and ping in it, with their season, career and ranks under them, and beside them the result and
+ * their record against that opponent.
  */
 public final class DuelResultScreen extends DuelScreen {
     /** The duel as kept; its result can come in while the screen is open (see {@link #refresh()}). */
@@ -22,14 +22,12 @@ public final class DuelResultScreen extends DuelScreen {
 
     public DuelResultScreen(DuelLog.Entry duel) {
         super(Component.translatable("betterloka.duelscreen.summary"),
-                new Corner(true, duel.selfName(), duel.selfUuid(), GuiTheme.ACCENT),
-                new Corner(false, duel.opponentName() == null ? "?" : duel.opponentName(), duel.opponentUuid(), GuiTheme.BAD));
+                new Corner(duel.selfName(), duel.selfUuid(), GuiTheme.ACCENT));
         this.duel = duel;
-        markSides();
+        markResult();
         Duelists duelists = BetterLokaClient.duelists();
         if (duelists != null) {
             you.record = duelists.load(you.name, you.uuid);
-            them.record = duelists.load(them.name, them.uuid);
         }
     }
 
@@ -39,7 +37,7 @@ public final class DuelResultScreen extends DuelScreen {
     }
 
     @Override
-    protected void drawCenter(GuiGraphicsExtractor context, int width, int left) {
+    protected void drawAside(GuiGraphicsExtractor context, int left, int width) {
         int centre = left + width / 2;
         DuelStats.Result result = duel.outcome();
         Component word = Component.translatable(switch (result) {
@@ -62,11 +60,13 @@ public final class DuelResultScreen extends DuelScreen {
                     centre, 59, GuiTheme.LIVE);
         }
 
-        bigText(context, Component.literal("VS").withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC), centre, 126, 3f, GuiTheme.LIVE);
+        String name = duel.opponentName() == null ? "?" : duel.opponentName();
+        context.centeredText(this.font, Component.translatable("betterloka.duelscreen.vs", name).withStyle(ChatFormatting.BOLD),
+                centre, 130, GuiTheme.LIVE);
 
         DuelLog log = BetterLokaClient.duelLog();
-        DuelLog.Record record = log == null ? null : log.between(you.uuid, them.uuid, them.name);
-        int y = 168;
+        DuelLog.Record record = log == null ? null : log.between(you.uuid, duel.opponentUuid(), name);
+        int y = 154;
         if (record != null && !record.matches().isEmpty()) {
             context.centeredText(this.font, Component.translatable("betterloka.duelscreen.head_to_head"), centre, y, GuiTheme.MUTED);
             y += LINE;
@@ -105,29 +105,24 @@ public final class DuelResultScreen extends DuelScreen {
         DuelLog.Entry kept = log == null ? null : log.byId(duel.id());
         if (kept != null && !kept.equals(duel)) {
             duel = kept;
-            markSides();
+            markResult();
         }
     }
 
-    /** Who won and who lost, in green and red; "you" and "opponent" while the mod cannot tell. */
-    private void markSides() {
+    /** Whether the player won or lost, in green or red; "you" while the mod cannot tell. */
+    private void markResult() {
         DuelStats.Result result = duel.outcome();
         if (result != DuelStats.Result.UNKNOWN) {
-            boolean youWon = result == DuelStats.Result.WON;
-            mark(you, youWon);
-            mark(them, !youWon);
+            boolean won = result == DuelStats.Result.WON;
+            you.color = won ? GuiTheme.GOOD : GuiTheme.BAD;
+            you.role = Component.translatable(won ? "betterloka.duelscreen.winner" : "betterloka.duelscreen.loser");
         }
-    }
-
-    private static void mark(Corner corner, boolean winner) {
-        corner.color = winner ? GuiTheme.GOOD : GuiTheme.BAD;
-        corner.role = Component.translatable(winner ? "betterloka.duelscreen.winner" : "betterloka.duelscreen.loser");
     }
 
     @Override
     protected int drawBody(GuiGraphicsExtractor context, Corner corner, int x, int y, int width) {
-        DuelLog.Side side = corner.you ? duel.you() : duel.them();
-        DuelLog.Ping ping = corner.you ? duel.yourPing() : duel.theirPing();
+        DuelLog.Side side = duel.you();
+        DuelLog.Ping ping = duel.yourPing();
 
         y = section(context, x, y, width, Component.translatable("betterloka.duelscreen.this_duel"), corner.color);
         int accuracy = side.accuracy();
@@ -172,8 +167,6 @@ public final class DuelResultScreen extends DuelScreen {
 
         y = section(context, x, y + 2, width, Component.translatable("betterloka.duelscreen.ranks"), corner.color);
         y = rankTiles(context, corner, x, y, width);
-
-        y = sharedStats(context, corner, x, y + 4, width);
 
         y = section(context, x, y + 4, width, Component.translatable("betterloka.duelscreen.names"), corner.color);
         return previousNames(context, corner, x, y, width);

@@ -4,6 +4,11 @@
 
 A client-side Fabric mod for **[Loka](https://lokamc.com)** (`play.lokamc.com`), Minecraft **26.3**.
 
+> **Loka's rules.** Loka's staff publish
+> [what a mod may and may not do](https://forums.lokamc.com/threads/allowed-clients-mod-features.12306/),
+> and every feature of a mod has to be allowed, switched on or not. See
+> [Loka's mod rules](#lokas-mod-rules) for what BetterLoka leaves out because of them.
+
 BetterLoka adds an in-game menu, opened with a key you bind yourself, that pulls live data from
 Loka's public API and from [EldritchBot](https://eldritchbot.com). It is entirely client-side: it
 never talks to the game server and sends nothing about you anywhere — with one exception you opt
@@ -40,8 +45,8 @@ in, and a gold bar under the chosen tab. Cards have rounded corners, scroll bars
 timers, coordinates and waypoints over the world sit in small navy boxes of the same kind.
 
 The window is as big as the module needs and shrinks to fit a small screen, so every module works from
-GUI scale 2 at 1080p down to GUI scale 3 at 720p. The duel screens keep their own full-screen layout,
-in the same colours.
+GUI scale 2 at 1080p down to GUI scale 3 at 720p. The duel screen keeps its own layout, in the
+same colours.
 
 
 ## Player Finder
@@ -52,8 +57,7 @@ Type a Loka player's name, hit Search, and their whole Conquest record comes bac
 laid out like a market item's profile:
 
 - **On the left, the player themselves** — their own skin in 3D, turning slowly on a stand over a
-  glow in their K/D's colour. Drag it to turn it yourself. Under it: their name, their Loka rank (or
-  **IN FIGHT** when they are in one right now), when they first appeared on Loka, and their **K/D** on
+  glow in their K/D's colour. Drag it to turn it yourself. Under it: their name, their Loka rank, when they first appeared on Loka, and their **K/D** on
   a tag at the foot of the stand.
 - **On the right, the numbers**, in coloured tiles:
   - **Conquest Elo** — the rating, the place on the leaderboard, the best it has been and how many
@@ -65,7 +69,7 @@ laid out like a market item's profile:
   - **Supplies used** — golems, lamps, potions, pearls, food and ancient ingots
   - Their **town** — level, continent, member count, whether it is recruiting — and **who they
     currently fight for**, since Loka lets players reinforce towns other than their own
-  - **RIVI vs Conquest**, **Ranked 1v1**, and their **last 5 fights** (below)
+  - **RIVI vs Conquest**, and their **last 5 fights** (below); on your own profile, **Ranked 1v1** too
 
 The skin is the one the game already has when the player is on the same server; anybody else's is
 asked of Mojang by UUID and drawn by the game's own skin manager, exactly as for a player you meet.
@@ -88,7 +92,7 @@ earned it. Green, yellow, red — and **no chip at all** when there is nothing t
 | **K/D** | above 3.00 | 1.00 to 3.00 | below 1.00 | never fought |
 | **Active** | every listed fight inside 30 days | 1–8 fights in 30 days | none in 30 days | — |
 | **Charge** | 0.70+ charges a fight | 0.15 to 0.70 | below 0.15 | under 10 fights |
-| **Duels** | above Diamond III | Emerald I to Diamond III | below Emerald I | not on either ladder |
+| **Duels** | above Diamond III | Emerald I to Diamond III | below Emerald I | anybody but you; not on either ladder |
 
 Two of these are not quite what was asked for, because the data does not go that far:
 
@@ -130,7 +134,8 @@ caveat in the header.
 
 ![Ranked 1v1](docs/player-finder-ranked.png)
 
-Below the Conquest record, both of Loka's ranked 1v1 ladders — Potion and Barebones — with this
+**On your own profile only**: Loka's staff allow a mod to show you your own duel statistics, not
+another player's. Below the Conquest record, both of Loka's ranked 1v1 ladders — Potion and Barebones — with this
 season's **duels, wins, losses, win rate, rank** and ladder position, and underneath it the **best
 rank they have ever held and the season they held it in**.
 
@@ -154,8 +159,8 @@ a megabyte compressed, fetched once per version (the site regenerates it about d
 (`elo.json`) and checked for a newer one every half hour. The site's `/api/` is behind a challenge
 and disallowed to robots, and is never touched; players the site hides are hidden here too.
 
-Because the whole leaderboard is on disk, a lookup is instant and costs nothing — which is what lets a
-nameplate carry a rating without a request per player.
+Because the whole leaderboard is on disk, a lookup is instant and costs nothing — and it needs no
+request per player.
 
 ### A player who has renamed
 
@@ -186,39 +191,6 @@ since in. Now:
   one, since readings alternate between nodes.
 
 Sixteen searches in a row (renamed players included) under that load: every headline in 0.3–1.5 s.
-
-### K/D, Elo and ping above nameplates
-
-The three switches along the bottom of the Player Finder — **Above nameplates: K/D, ELO, Ping** — put
-each player's K/D, their Conquest Elo and their **current ping** beside their name tag in the world —
-`Name | 3.58 | 2068 ELO | 45ms` — each coloured by its band:
-
-| K/D | Colour | | Elo | Colour |
-| --- | --- | --- | --- | --- |
-| below 1.0 | red to orange | | below 650 | red-orange |
-| 1.0 – 3.0 | orange to yellow | | 650 – 849 (where everyone starts) | grey |
-| 3.0 – 5.0 | yellow-green to green | | 850 – 1399 | yellow, light green |
-| 5.0 – 10 | light blue, blue | | 1400 – 2199 | green, light blue |
-| 10 – 20 | purple | | 2200 – 2999 | blue, purple |
-| past 20 | gold | | 3000 and above | gold |
-
-The Elo is looked up by the player's account in the leaderboard on disk, so it costs no request.
-The ping is the one the server keeps the player list up to date with, read as the nameplate is
-drawn — green to 60 ms, yellow-green to 120, yellow to 200, orange to 300, red past that — and costs
-nothing either. A searched player who is on the same server shows **Online** and their ping, live,
-on the Player Finder's stand.
-
-K/D ratios are fetched in the background as players come into view, cached for fifteen minutes, and
-capped at a handful of requests in flight, so a full fight fills in over a few seconds rather than
-all at once.
-
-The lookup uses the player's Mojang account name from the player list, not the text on the
-nameplate: Loka decorates those with a rank ("Duelist Rezorie"), and searching a stats service for
-that finds nothing.
-
-The badge is added where the game builds the label — `EntityRenderer.getDisplayName` — rather than
-by editing the render state afterwards, so it goes through vanilla's own nameplate placement,
-scaling and occlusion.
 
 ## Translator
 
@@ -448,7 +420,7 @@ The details: **when it starts** — a countdown and the clock time, in your own 
 it was declared; whether **reinforcements** are on; the **Strength at stake** — what the winner
 gains and the loser loses if the attackers win and if the defenders win, and the continent's ranking
 after each (see *Loka Calculator* for the arithmetic); the two sides, each with its alliance, town
-and strength and **everybody warping in by name**; and the ground itself: its **mutator**, its
+and strength and how many are warping in; and the ground itself: its **mutator**, its
 **bonus**, what it produces and what it is worth.
 
 The start time is worked out, because Loka publishes none until a fight begins. It does not need to:
@@ -459,7 +431,7 @@ anywhere else.
 
 It is live: while the map is open the fights are asked for every fifteen seconds — one small request
 — so a fight declared now is on the map within a quarter of a minute, announced across its top, and
-the warping counts and names fill in as people sign up. Nothing is fetched while the map is shut.
+the warping counts fill in as people sign up. Nothing is fetched while the map is shut.
 
 ### Towns
 
@@ -509,7 +481,7 @@ It is published nowhere. Every field of the town record was checked, on both the
 single-town endpoint, and on all 11,338 member entries across the live roster: a member entry carries
 `subowner` and nothing else. The count exists only on the panel `/town info` opens.
 
-So the mod reads it off that panel. Open `/town info <town>` yourself and the reading is recorded —
+So the mod reads it off that panel. Open `/town info <town>` yourself and point at the town's item: the reading is recorded —
 name, members, active, and when it was read. Nothing is sent: the mod never runs the command, it
 looks at a screen you opened, which is the same screen you are looking at.
 
@@ -629,6 +601,26 @@ hour**, and none of it competes with a screen you are looking at — background 
 place in the queue. The interval button offers 2, 5, 10, 30 and 60 minutes, **Check now** forces a
 sweep, and the whole thing can be switched off.
 
+## Loka's mod rules
+
+Loka's [Allowed Clients & Mod Features](https://forums.lokamc.com/threads/allowed-clients-mod-features.12306/)
+(December 21, 2026) lists what a mod may do; anything not on the list needs the staff's approval, and
+a feature that is not allowed makes the whole mod not allowed even when it is switched off. So these
+are **not in the mod at all**:
+
+| Not in BetterLoka | Why |
+| --- | --- |
+| Clear lava | Named by the staff; Rule 2.2 |
+| `/tl` on a key, joining a duel by itself | A macro: the mod sends no command or chat, ever |
+| Scanning shulkers | Only the item under your cursor may be looked into |
+| The opponent's duel statistics: the VS screen, their accuracy, crits, pots and ping, the shared duel database, ranked 1v1 of other players | Named by the staff: your own only |
+| K/D, Elo and ping over other players' heads; whether a player is online or in a fight; who is warping in to a fight | Tracking other players' state or status |
+| Timers that start themselves | Nothing acts for the player |
+
+The Player Finder, Market, Translator, Town Logger, fights on the map, Calculator, Assistant and
+shrine loot statistics read public web pages, your own chat or your own inventory. They are neither
+allowed nor forbidden by name in the list, so they rest on the staff's approval of this mod.
+
 ## Installing
 
 1. Install [Fabric Loader](https://fabricmc.net/use/installer) 0.20.0+ for Minecraft 26.3.
@@ -712,113 +704,45 @@ sections, and the window remembers the one you left it on.
   wheel, a Nether portal, crossed swords, a compass — and the name shows on the marker nearest the
   crosshair. The same places are pinned on **Loka Map**.
 
-- **Duels** — three switches. Joining a duel is always your own click on Loka's
-  `Match Ready! [Click to join]`: the mod never sends `/join`.
-  - **VS screen** (on): at the arena, while you wait for the fight, a screen with you on the left
-    and your opponent on the right, each on a stand with their skin turning. Under each player: their
-    usual ping over the duels the mod has counted (not their ping now: the player list has it only
-    while they are on your server, which before a duel they almost never are); their rank now on each
-    ladder; **this season** and their **career** as tiles — duels, **wins** in green, **losses** in
-    red, win ratio; their **best rank ever** and how they finished **the last season**, as tiles in
-    the rank's colour with the ladder and season under them; the latest matches — yours, or the ones
-    between you and them; and at the bottom their **previous names**. Each side's numbers **scroll**
-    with the mouse wheel or the bar beside them. The arena's **countdown** shows in a box of its own
-    at the top of the middle, fitted to it, and the game's own title and action bar are not drawn
-    while the screen is open, so nothing lands on the numbers. It **closes by itself when the fight
-    starts**, and **Esc** closes it sooner. It opens only when no other screen is, or over chat, and
-    once per arrival.
-
-    It opens on arriving on another server or world after `Match Ready!` — Loka fights its duels on a
-    server of its own — as soon as the opponent can be told, which `Match Ready!` itself does not
-    say: a player on the server whose name is on the arena's **scoreboard**, else a name the
-    scoreboard labels (`Opponent: Name`, `vs Name`), else the only other player nearby, else the only
-    other player on the server. The fight is taken to have started at the first of: a title, subtitle
-    or action bar saying go (`FIGHT!`, `GO!`), a countdown reaching one (a second later), a chat line
-    saying the match has started, a swing near you, a hit, health lost, a teleport onto the start, a
-    new game mode, or the opponent coming four blocks closer. The arena's titles are shown on the
-    screen's countdown box, and written to the game log with what the scoreboard said, to check
-    against Loka's own wording.
-  - **Who won**: Loka ends a duel on the lethal blow without letting anybody die, so the death the
-    result would be read from never reaches the game. The mod reads it instead from what the server
-    says as the duel ends — a title, subtitle, the action bar or a chat line such as *Victory*,
-    *Defeat*, *Knucior won the duel*, *+15 ELO* (chat that starts with a player's name is a player
-    talking, and is not read) — and, if that says nothing, from **your own ranked record on Loka**:
-    the record when `Match Ready!` came against the record after the duel, a few times over eight
-    minutes. One win more on a ladder is a win there, one loss more a loss. The duel's screen shows
-    *Checking the result…* meanwhile, and the winner and loser as soon as it is known, even while it
-    is open. A death the game does see (the opponent's health reaching nothing, your own death) still
-    counts first.
-  - **Stats** (on): when the duel ends, one line in chat — `Duel vs Knucior · 0:42 · Won` and
-    *▸ Click to see the duel's stats*. The click opens the duel's screen, with **WINNER** in green
-    over whoever won and **LOSER** in red over whoever lost (*you* and *opponent* when the mod could
-    not tell): both sides' accuracy (hits landed of swings), hits, best combo, crits and sweeps (as a
-    share of the hits landed), and ping in that duel — average, highest, spikes; **Pots left** — the
-    splash Instant Health II each side threw and how many of the kit's 24 they had left, e.g.
-    `21/24`, with a pip for each pot; then their season, career and ranks as on the VS screen, and
-    their previous names at the bottom. In the middle, the record between you two with its latest
-    matches. Accuracy shows as **—** when fewer swings were seen than hits landed: then not all of
-    them were visible, and a percentage would be made up.
-
-    Both screens also have **BetterLoka database**: what BetterLoka players' mods have seen of the
-    player in duels — their average **ping**, **accuracy**, and the share of their hits that were
-    **crits** and **normal** hits — over their latest 200 reported duels, with how many duels and
-    players that is from.
-
-    Pots are counted from what the server shows every player near a fight: a thrown splash potion
-    arrives naming who threw it, then what it is; only Instant Health II or stronger counts, from
-    either side, until the duel is decided. Duels counted before 0.57 show **—** there.
-
-  - **Database** (on): after each duel, once its result is known, the mod sends the BetterLoka server
-    what it counted of both sides: your opponent's name and account, swings, hits, crits, sweeps, best
-    combo, pots and ping in that duel, the result and the ladder. Who you are the server knows from
-    the same Minecraft login Loka Assistant uses; nothing else from the game goes with it. Turn it off
-    and nothing is sent. The server keeps it in its own database (see the assistant server's README,
-    *Duel statistics*); the mod never connects to a database itself.
-
-  ![VS screen](docs/duel-versus.png)
+- **Duels** — one switch, **Stats in chat** (on): **your own** statistics after a duel. Your
+  opponent's are not read, counted, shown or sent anywhere; the mod keeps only who they were. Joining
+  a duel is always your own click on Loka's `Match Ready! [Click to join]`: the mod never sends `/join`.
+  - **The summary**: when the duel ends, one line in chat — `Duel vs Knucior · 0:42 · Won` and
+    *▸ Click to see your stats*. The click opens the duel's screen: your accuracy (hits landed of
+    swings), hits, best combo, crits and sweeps (as a share of the hits landed), and your ping in that
+    duel — average, highest, spikes; **Pots left** — the splash Instant Health II you threw and how many
+    of the kit's 24 you had left, with a pip for each pot; then your season, career and ranks, and your
+    previous names. Beside it, the result and your record against that player. Accuracy shows as **—**
+    when fewer swings were seen than hits landed: a percentage would be made up.
+  - **Who won**: Loka ends a duel on the lethal blow without letting anybody die. The mod reads the
+    result from what the server says as the duel ends — a title, subtitle, the action bar or a chat line
+    such as *Victory*, *Defeat*, *Knucior won the duel*, *+15 ELO* (chat that starts with a player's name
+    is a player talking, and is not read) — and, if that says nothing, from **your own ranked record on
+    Loka**: the record when `Match Ready!` came against the record after the duel, a few times over eight
+    minutes. The duel's screen shows *Checking the result…* meanwhile.
 
   ![Duel summary](docs/duel-result.png)
 
-  Where the numbers come from (and **previous names**: the names an account had in Loka's season
-  tables, and the ones Loka Elo lists for it):
-  - **This season**: the player's own Loka profile (`rankedStats`), which has every game of theirs.
-  - **Career, best rank, last season**: Loka's published season tables. Loka publishes a season's
-    table week by week while it is played, so the latest season in them is usually the one going on
-    — the mod tells by whether anybody has fewer games now than in its last week — and *last season*
-    is the last **finished** one. The tables list only the top 500 with ten games or more, so a
-    season someone played outside them is missing from their career (the tooltip says how many
-    seasons were counted).
-  - **Latest matches, your record against someone, usual ping**: Loka publishes no match history —
-    not on its API, its leaderboard, EldritchBot or Loka Elo — so these are the duels **this mod**
-    has counted, kept on your computer (`config/betterloka/duel-log.json`, the latest 300).
-  - **Who your opponent is**: read at the arena, as above; every `Match Ready!` line is written to the
-    game log as it arrived too, in case it names them.
-  - **Ping in the duel**: the one the server shows in the player list (Tab) — the only ping a client
-    can see of somebody else. The server averages it itself and refreshes it there only about
-    **every 30 seconds**, so a duel's ping rests on a few readings, not on every second; the tooltip
-    says how many. The average weighs each value by how long it stood; a **spike** is a change of
-    20 ms or more from one reading to the next, up or down; *every* is the average time between
-    spikes. A server shows 0 for a player it has not measured yet — such readings are skipped.
-
-  The numbers come from what the server shows every player near a fight, so your opponent's are as
-  good as yours: their **swings** are the arm swing the server shows (counted only with a weapon in
-  hand and within eight blocks — a thrown potion swings the arm too); a **hit** is the server's damage
-  event, which names attacker and victim (melee only: not an arrow, not a potion); a **crit** is the
-  crit animation the server plays on whoever was hit; a **sweep** is the sweep sound, played where
-  the attacker stands. A crit or sweep is tied to the hit it came with, so a blow into the target's
-  red flash — which the server plays the sound for but does not count as a hit — is not counted
-  either. Your own swings are your left clicks at a player or at the air, with a weapon.
+  Where the numbers come from:
+  - **This season**: your own Loka profile (`rankedStats`), which has every game of yours.
+  - **Career, best rank, last season**: Loka's published season tables. They list only the top 500 with
+    ten games or more, so a season you played outside them is missing from your career.
+  - **Your record against someone, your usual ping**: the duels **this mod** has counted, kept on your
+    computer (`config/betterloka/duel-log.json`, the latest 300). What versions before 0.66 kept there
+    about opponents is not read any more, and is gone from the file after your next duel.
+  - **Ping in the duel**: your own, from the player list (Tab), which the server refreshes about **every
+    30 seconds**; the tooltip says how many readings there were. A **spike** is a change of 20 ms or more
+    from one reading to the next.
+  - Your **swings** are your left clicks at a player or at the air, with a weapon; a **hit** is the
+    server's damage event naming you as the attacker (melee only); a **crit** is the crit animation on
+    whoever you hit; a **sweep** is the sweep sound where you stand. A crit or sweep is tied to the hit it
+    came with.
 
   A duel starts with Loka's `Match Ready!` line — only Loka's own: the same words typed by a player
-  arrive as `Name: Match Ready!…` and do nothing. Loka fights
-  its duels on a server of its own, so being sent there is the way to the duel, not the end of it:
-  the count carries on across the switch — when, for a moment, the game has no world and no player —
-  and follows you under the new id the duel server gives you. It ends when one of you dies (then the
-  line says **Won** or **Lost**), when you are sent to another server or world after fighting, or when
-  nobody has struck for twenty seconds. The summary is said **after you arrive** where you are sent
-  next, a second and a half in, past the server's own welcome; with no move within eight seconds of
-  the end, it is said where you are. The opponent is whoever you traded the most hits with. Nothing
-  is sent to the server; the ranked numbers only read Loka's public profile and ladders.
+  arrive as `Name: Match Ready!…` and do nothing. It ends when the server says how it went, when you
+  die, when you are sent to another server or world after fighting, or when nobody has struck for
+  twenty seconds. The summary is said **after you arrive** where you are sent next, or where you are
+  with no move within eight seconds. Nothing is sent to the server.
 
 ![Important Waypoints](docs/helper-important.png)
 
@@ -1060,7 +984,7 @@ no mappings to download and the code reads the same as the game.
 ```
 
 The parsing tests run against fixtures shaped like the real markup; the live suite is what catches
-those sites changing. It checks a real career, a real fight breakdown, the nameplate endpoint, the
+those sites changing. It checks a real career, a real fight breakdown, the
 not-found path, case-insensitive lookup, the market, translation in both directions, both ranked
 ladders and the territory sweep — and asserts that a whole profile still costs only a handful of
 requests.
@@ -1076,8 +1000,7 @@ Some of those live checks are load-bearing assumptions rather than parsing:
   asserts no Conquest territory is ever filed as RIVI and no RIVI fight is a hundred players.
 
 `FinderLatencyLiveTest` (live) is the Player Finder searched sixteen times in a row — renamed players
-included — while the battle archive, the market, the ranked history and a stream of nameplate
-lookups run alongside, as they do in the game. It prints each search's time, every 429 by host and
+included — while the battle archive, the market, the ranked history run alongside, as they do in the game. It prints each search's time, every 429 by host and
 every request that took over a second and a half, which is how the stall described under *Why a
 search is quick, every time* was found.
 

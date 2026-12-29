@@ -27,22 +27,22 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 /**
- * The two duel screens' common ground: the player on the left, the opponent on the right, each on a
- * stand with their skin turning, and their numbers under them; the middle is the screen's own.
+ * The duel screen's ground: the player on a stand with their skin turning, and their own numbers
+ * under it; what is beside the panel is the screen's own. There is no panel for the opponent: a mod
+ * may show the player their own duel statistics, not the other player's.
  *
  * <p>Everything is laid out on a fixed {@value #W}×{@value #H} canvas, shrunk to fit when the window
- * is smaller — at the usual GUI scales a 1080p window is only about 480×270. Each panel's numbers
- * scroll under its header with the mouse wheel or the bar beside them. The skins are drawn by the
- * game outside the canvas transform, so their boxes are worked out in screen coordinates by hand.
+ * is smaller — at the usual GUI scales a 1080p window is only about 480×270. The panel's numbers
+ * scroll under its header with the mouse wheel or the bar beside them. The skin is drawn by the
+ * game outside the canvas transform, so its box is worked out in screen coordinates by hand.
  */
 public abstract class DuelScreen extends Screen implements LokaStyled {
-    protected static final int W = 600;
+    protected static final int W = 390;
     protected static final int H = 336;
     protected static final int PANEL_W = 234;
     protected static final int PANEL_TOP = 24;
     protected static final int PANEL_H = H - PANEL_TOP - 6;
     protected static final int LEFT_X = 6;
-    protected static final int RIGHT_X = W - 6 - PANEL_W;
     protected static final int PAD = 8;
     protected static final int LINE = 10;
     protected static final int TILE_H = 24;
@@ -55,13 +55,12 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     /** The kit's heal pots, drawn one pip each. */
     private static final int POT_RED = 0xFFF8423F;
 
-    /** One side of the screen. */
+    /** The player, and their panel. */
     protected static final class Corner {
-        final boolean you;
         String name;
         UUID uuid;
         int color;
-        /** Above the name: "you" and "opponent", or who won and who lost. */
+        /** Above the name: "you", or whether they won or lost. */
         Component role;
         CompletableFuture<Duelists.Duelist> record;
         Supplier<PlayerSkin> skin;
@@ -71,16 +70,11 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         int content;
         int view;
         int viewTop;
-        /** What BetterLoka players' mods have seen of them, and for which account it was asked. */
-        CompletableFuture<com.betterloka.assistant.AssistantClient.SharedStats> shared;
-        UUID sharedFor;
-
-        Corner(boolean you, String name, UUID uuid, int color) {
-            this.you = you;
+        Corner(String name, UUID uuid, int color) {
             this.name = name;
             this.uuid = uuid;
             this.color = color;
-            this.role = Component.translatable(you ? "betterloka.duelscreen.you" : "betterloka.duelscreen.opponent");
+            this.role = Component.translatable("betterloka.duelscreen.you");
         }
 
         int maxScroll() {
@@ -98,7 +92,6 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     }
 
     protected final Corner you;
-    protected final Corner them;
 
     private Model.Simple wideModel;
     private Model.Simple slimModel;
@@ -120,10 +113,9 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     /** The panel whose scroll bar is being dragged. */
     private Corner dragging;
 
-    protected DuelScreen(Component title, Corner you, Corner them) {
+    protected DuelScreen(Component title, Corner you) {
         super(title);
         this.you = you;
-        this.them = them;
     }
 
     @Override
@@ -151,12 +143,10 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         float seconds = lastFrame == 0 ? 0 : Math.min(0.25f, (now - lastFrame) / 1000f);
         lastFrame = now;
         spin = (spin + seconds * SPIN_DEGREES_PER_SECOND) % 360f;
-        for (Corner corner : List.of(you, them)) {
-            corner.target = Math.max(0, Math.min(corner.maxScroll(), corner.target));
-            corner.scroll += (corner.target - corner.scroll) * Math.min(1f, seconds * 16f);
-            if (Math.abs(corner.target - corner.scroll) < 0.5f) {
-                corner.scroll = corner.target;
-            }
+        you.target = Math.max(0, Math.min(you.maxScroll(), you.target));
+        you.scroll += (you.target - you.scroll) * Math.min(1f, seconds * 16f);
+        if (Math.abs(you.target - you.scroll) < 0.5f) {
+            you.scroll = you.target;
         }
         mouseX = (int) Math.floor((realMouseX - originX) / scale);
         mouseY = (int) Math.floor((realMouseY - originY) / scale);
@@ -167,8 +157,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         context.pose().scale(scale, scale);
         context.centeredText(this.font, this.title.copy().withStyle(ChatFormatting.BOLD), W / 2, 8, titleColor());
         drawPanel(context, you, LEFT_X);
-        drawPanel(context, them, RIGHT_X);
-        drawCenter(context, RIGHT_X - (LEFT_X + PANEL_W), LEFT_X + PANEL_W);
+        drawAside(context, LEFT_X + PANEL_W, W - LEFT_X - PANEL_W);
         context.pose().popMatrix();
 
         if (tooltip != null) {
@@ -184,86 +173,12 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     protected void refresh() {
     }
 
-    /** The duel statistics asked for lately, by account: a rematch or a screen opened again asks nothing. */
-    private static final java.util.Map<UUID, CompletableFuture<com.betterloka.assistant.AssistantClient.SharedStats>> SHARED =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.Map<UUID, Long> SHARED_AT = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long SHARED_KEEP_MILLIS = 2 * 60_000L;
-
-    /** Forgets what was asked about {@code player}: a duel with them was just reported. */
-    public static void forgetShared(UUID player) {
-        if (player != null) {
-            SHARED.remove(player);
-            SHARED_AT.remove(player);
-        }
-    }
-
-    /** Asks for a side's duel statistics once their account is known. */
-    private static void loadShared(Corner corner) {
-        if (corner.uuid == null || corner.uuid.equals(corner.sharedFor)) {
-            return;
-        }
-        corner.sharedFor = corner.uuid;
-        long now = System.currentTimeMillis();
-        Long at = SHARED_AT.get(corner.uuid);
-        CompletableFuture<com.betterloka.assistant.AssistantClient.SharedStats> known = SHARED.get(corner.uuid);
-        if (known == null || at == null || now - at > SHARED_KEEP_MILLIS || known.isCompletedExceptionally()) {
-            known = com.betterloka.BetterLokaClient.assistant().duelStats(corner.uuid);
-            SHARED.put(corner.uuid, known);
-            SHARED_AT.put(corner.uuid, now);
-        }
-        corner.shared = known;
-    }
-
-    /**
-     * What BetterLoka players' mods have seen of this player in duels — their ping, accuracy, crits
-     * and normal hits — from the BetterLoka server's duel statistics. @return the next y
-     */
-    protected int sharedStats(GuiGraphicsExtractor context, Corner corner, int x, int y, int width) {
-        loadShared(corner);
-        y = section(context, x, y, width, Component.translatable("betterloka.duelscreen.shared"), corner.color);
-        Component tip = Component.translatable("betterloka.duelscreen.shared_tip");
-        var future = corner.shared;
-        if (future == null || !future.isDone()) {
-            context.text(this.font, corner.known() && corner.uuid == null ? "—" : "…", x, y, GuiTheme.MUTED);
-            return y + LINE + 2;
-        }
-        if (future.isCompletedExceptionally()) {
-            for (FormattedCharSequence line : this.font.split(Component.translatable("betterloka.duelscreen.shared_off"), width)) {
-                context.text(this.font, line, x, y, 0xFF6E6E7A);
-                y += LINE;
-            }
-            return y + 2;
-        }
-        var stats = future.join();
-        if (stats.observations() == 0) {
-            for (FormattedCharSequence line : this.font.split(Component.translatable("betterloka.duelscreen.shared_none"), width)) {
-                context.text(this.font, line, x, y, 0xFF6E6E7A);
-                y += LINE;
-            }
-            return y + 2;
-        }
-        y = subheading(context, x, y, width, Component.translatable("betterloka.duelscreen.shared_from",
-                stats.observations(), stats.reporters()));
-        int crit = stats.critShare();
-        y = tiles(context, x, y, width, List.of(
-                new Tile(stats.ping() < 0 ? "—" : stats.ping() + " ms", Component.translatable("betterloka.duelscreen.ping"),
-                        stats.ping() < 0 ? GuiTheme.MUTED : PingColors.color(stats.ping()) | 0xFF000000, tip),
-                new Tile(stats.accuracy() < 0 ? "—" : stats.accuracy() + "%", Component.translatable("betterloka.duelscreen.accuracy"),
-                        stats.accuracy() < 0 ? GuiTheme.MUTED : stats.accuracy() >= 60 ? GuiTheme.GOOD
-                                : stats.accuracy() >= 40 ? GuiTheme.LIVE : GuiTheme.BAD, tip),
-                new Tile(crit < 0 ? "—" : crit + "%", Component.translatable("betterloka.duelscreen.crits"), GuiTheme.LIVE, tip),
-                new Tile(crit < 0 ? "—" : (100 - crit) + "%", Component.translatable("betterloka.duelscreen.normal"),
-                        GuiTheme.TEXT, tip)));
-        return y;
-    }
-
     protected int titleColor() {
         return GuiTheme.LIVE;
     }
 
-    /** What sits between the two panels. */
-    protected abstract void drawCenter(GuiGraphicsExtractor context, int width, int left);
+    /** What sits beside the panel. */
+    protected abstract void drawAside(GuiGraphicsExtractor context, int left, int width);
 
     /** The panel's numbers below its header. @return where they end */
     protected abstract int drawBody(GuiGraphicsExtractor context, Corner corner, int x, int y, int width);
@@ -326,14 +241,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         if (y < PANEL_TOP || y >= PANEL_TOP + PANEL_H) {
             return null;
         }
-        if (x >= LEFT_X && x < LEFT_X + PANEL_W) {
-            return you;
-        }
-        return x >= RIGHT_X && x < RIGHT_X + PANEL_W ? them : null;
-    }
-
-    private static int panelX(Corner corner) {
-        return corner.you ? LEFT_X : RIGHT_X;
+        return x >= LEFT_X && x < LEFT_X + PANEL_W ? you : null;
     }
 
     @Override
@@ -351,7 +259,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         int[] at = canvas(click);
         Corner corner = panelAt(at[0], at[1]);
         if (click.button() == 0 && corner != null && corner.maxScroll() > 0) {
-            int barX = panelX(corner) + PANEL_W - PAD - BAR_W + 3;
+            int barX = LEFT_X + PANEL_W - PAD - BAR_W + 3;
             if (at[0] >= barX - 3 && at[0] < barX + BAR_W + 3 && at[1] >= corner.viewTop && at[1] < corner.viewTop + corner.view) {
                 dragging = corner;
                 dragTo(corner, at[1]);
@@ -390,16 +298,14 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     }
 
     /**
-     * The stand and who is on it: the skin on the outer side of the screen, the name, ping and ranks
-     * beside it on the inner side.
+     * The stand and who is on it: the skin, with the name, ping and ranks beside it.
      *
      * @return where the panel's body starts
      */
     private int drawHeader(GuiGraphicsExtractor context, Corner corner, int x) {
-        boolean skinLeft = corner.you;
-        int skinX = skinLeft ? x + PAD : x + PANEL_W - PAD - SKIN_W;
+        int skinX = x + PAD;
         int skinY = PANEL_TOP + 8;
-        int infoX = skinLeft ? skinX + SKIN_W + 8 : x + PAD;
+        int infoX = skinX + SKIN_W + 8;
         int infoW = PANEL_W - PAD * 2 - SKIN_W - 8;
 
         // A glow and a plinth, as the Player Finder's stand.
@@ -432,8 +338,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
                 int x1 = Math.round(originX + (skinX + SKIN_W) * scale);
                 int y1 = Math.round(originY + (skinY + SKIN_H - 4) * scale);
                 float modelScale = 0.97f * (y1 - y0) / 2.125f;
-                float facing = corner.you ? spin : -spin;
-                context.skin(model, look.body().texturePath(), modelScale, -5f, facing, -1.0625f, x0, y0, x1, y1);
+                context.skin(model, look.body().texturePath(), modelScale, -5f, spin, -1.0625f, x0, y0, x1, y1);
             }
         } else {
             // Nobody yet: a question mark where they will stand.
@@ -460,9 +365,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     }
 
     /**
-     * The player's usual ping over the duels this mod has seen. Not their ping now: the server's
-     * player list only has it while they are on the same server, which before a duel they almost
-     * never are.
+     * The player's usual ping over the duels this mod has seen.
      */
     protected int drawPing(GuiGraphicsExtractor context, Corner corner, int x, int y, int width) {
         if (!corner.known()) {
@@ -657,7 +560,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     }
 
     /**
-     * The splash Instant Health II a side has left of the kit's {@value DuelStats#KIT_POTS}: how many
+     * The splash Instant Health II the player has left of the kit's {@value DuelStats#KIT_POTS}: how many
      * are left and how many were thrown, and a pip for each pot of the kit. @return the next y
      */
     protected int pots(GuiGraphicsExtractor context, DuelLog.Side side, int x, int y, int width) {
@@ -719,36 +622,6 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         return y + 15;
     }
 
-    /** Matches from the duel log: result, opponent, when. @return the next y */
-    protected int matchList(GuiGraphicsExtractor context, List<DuelLog.Entry> matches, int x, int y, int width,
-                            int rows, Component empty) {
-        if (matches.isEmpty()) {
-            for (FormattedCharSequence line : this.font.split(empty, width)) {
-                context.text(this.font, line, x, y, 0xFF6E6E7A);
-                y += LINE;
-            }
-            return y;
-        }
-        for (int i = 0; i < Math.min(rows, matches.size()); i++) {
-            DuelLog.Entry match = matches.get(i);
-            DuelStats.Result result = match.outcome();
-            String mark = result == DuelStats.Result.WON ? "W" : result == DuelStats.Result.LOST ? "L" : "?";
-            int markColor = result == DuelStats.Result.WON ? GuiTheme.GOOD : result == DuelStats.Result.LOST ? GuiTheme.BAD : GuiTheme.MUTED;
-            context.fill(x, y - 1, x + 11, y + 9, markColor & 0x40FFFFFF | 0x40000000);
-            context.centeredText(this.font, mark, x + 6, y, markColor);
-            String when = ago(match.at());
-            int whenW = this.font.width(when);
-            Component who = Component.translatable("betterloka.duelscreen.vs", match.opponentName() == null ? "?" : match.opponentName());
-            context.text(this.font, this.font.plainSubstrByWidth(who.getString(), width - whenW - 22), x + 15, y, GuiTheme.TEXT);
-            context.text(this.font, when, x + width - whenW, y, 0xFF6E6E7A);
-            int accuracy = match.you().accuracy();
-            hover(x, y - 1, width, LINE, Component.translatable("betterloka.duelscreen.match_tip",
-                    clock(match.millis()), accuracy < 0 ? "—" : accuracy + "%", match.you().hits(), match.them().hits()));
-            y += LINE + 1;
-        }
-        return y;
-    }
-
     // ---- small things ----
 
     /** Shows {@code text} as the tooltip while the pointer is over the box (canvas coordinates). */
@@ -774,7 +647,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
 
     protected int[] usualPing(Corner corner) {
         var log = com.betterloka.BetterLokaClient.duelLog();
-        return log == null || !corner.known() ? null : log.averagePing(corner.uuid, corner.you ? null : corner.name);
+        return log == null || !corner.known() ? null : log.averagePing(corner.uuid);
     }
 
     /** A share as a whole percentage, or "—" with no games. */

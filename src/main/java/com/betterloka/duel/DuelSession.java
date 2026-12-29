@@ -105,7 +105,7 @@ public final class DuelSession {
     public DuelStats.Summary tick(int self, boolean selfDead, long now) {
         if (duel != null) {
             if (selfDead) {
-                duel.died(self, now);
+                duel.died(now);
             }
             if (duel.over(now)) {
                 end(now, false);

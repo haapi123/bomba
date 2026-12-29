@@ -71,6 +71,8 @@ java {
 }
 
 jar {
+    // The harness that plays through the screens for the README's pictures is for development only.
+    exclude 'com/betterloka/DevDiagnostics*.class', 'com/betterloka/DevShots*.class'
     from("LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
     }

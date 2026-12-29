@@ -28,7 +28,6 @@ import com.betterloka.map.WaypointHud;
 import com.betterloka.map.WaypointWorldRenderer;
 import com.betterloka.stats.ArenaService;
 import com.betterloka.stats.BattleIndex;
-import com.betterloka.stats.NameplateKdService;
 import com.betterloka.stats.PlayerStatsService;
 import com.betterloka.towns.TownActivityStore;
 import com.betterloka.towns.TownInfoReader;
@@ -65,6 +64,12 @@ public class BetterLokaClient implements ClientModInitializer {
     private static final KeyMapping.Category KEY_CATEGORY =
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath(BetterLoka.MOD_ID, "main"));
 
+    /**
+     * Whether this is a development run. The harness that takes the screenshots drives the game by
+     * itself, so it runs only here, and its classes are left out of the released jar.
+     */
+    private static final boolean DEV = FabricLoader.getInstance().isDevelopmentEnvironment();
+
     private static KeyMapping openMenuKey;
     private static KeyMapping shulkerTimerKey;
     private static KeyMapping glowstoneTimerKey;
@@ -80,7 +85,6 @@ public class BetterLokaClient implements ClientModInitializer {
     private static com.betterloka.duel.DuelLog duelLog;
     private static com.betterloka.duel.Duelists duelists;
     private static BattleIndex battleIndex;
-    private static NameplateKdService nameplateKd;
     private static com.betterloka.stats.EloService elo;
     private static TranslationService translations;
     private static ChatLog chatLog;
@@ -127,16 +131,12 @@ public class BetterLokaClient implements ClientModInitializer {
         // What the Player Finder's "Nemesis of" and "Previously known as" kept, before both went.
         deleteQuietly(configDir().resolve("nemesis.json"));
         deleteQuietly(configDir().resolve("name-history.json"));
-        nameplateKd = new NameplateKdService(eldritch);
         // The server's AI first (its cheapest model, the key on the server), Google whenever it cannot.
         translations = new TranslationService(transport, () -> assistant()::translate, () -> config.translatorAi());
         chatLog = new ChatLog(translations, config);
         townLogger = new TownLogger(loka, towns, config,
                 new TownLogStore(configDir().resolve("town-log.json")));
         townLogger.start();
-        // The active count is the number Loka deletes towns on, and the only place it exists is the
-        // /town info panel. Read passively: the mod never runs the command, it reads a screen the
-        // player opened.
         map = new MapService(configDir().resolve("waypoints.json"));
         // The market and the ranked ladders are fetched ahead of time while the player is online, so
         // neither screen opens on a wait: the last whole market comes back off disk at once, and a
@@ -159,7 +159,8 @@ public class BetterLokaClient implements ClientModInitializer {
         fights = new FightWatch(new FightWatch.Source() {
             @Override
             public java.util.List<com.betterloka.api.model.ScheduledFight> fights() throws com.betterloka.api.ApiException {
-                java.util.List<com.betterloka.api.model.ScheduledFight> staged = DevDiagnostics.stagedFights(loka);
+                java.util.List<com.betterloka.api.model.ScheduledFight> staged =
+                        DEV ? DevDiagnostics.stagedFights(loka) : null;
                 return staged != null ? staged : loka.fetchScheduledFights();
             }
 
@@ -205,6 +206,8 @@ public class BetterLokaClient implements ClientModInitializer {
         new WaypointHud(map).register();
         new WaypointWorldRenderer(map, mapIcons).register();
         townActivity = new TownActivityStore(configDir().resolve("town-activity.json"));
+        // The active count is the number Loka deletes towns on, and the only place it exists is the
+        // /town info panel. The mod never runs the command, and reads only the item the player points at.
         new TownInfoReader(townActivity).register();
         grindTimers = new GrindTimers();
         grindTimers.glowstone().setDurationMillis(config.glowstoneMinutes() * 60_000L);
@@ -243,14 +246,9 @@ public class BetterLokaClient implements ClientModInitializer {
         coordsPositionKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.betterloka.coords_position", InputConstants.KEY_P, KEY_CATEGORY));
         new com.betterloka.helper.CoordsHud(config).register();
-        // Duels: the VS screen when one is found, and the hit statistics afterwards. Nothing is sent
-        // to the server.
-        com.betterloka.duel.DuelTracker duels = new com.betterloka.duel.DuelTracker(config, BetterLokaClient::duelists,
-                BetterLokaClient::duelLog, BetterLokaClient::lokaApi);
-        duels.register();
-        // Each duel, once its result is known, to the BetterLoka server's duel statistics (Loka Helper
-        // has the switch).
-        duels.onSettled(BetterLokaClient::shareDuel);
+        // Duels: the player's own statistics after each one. The opponent's are never read, and nothing
+        // is sent anywhere.
+        new com.betterloka.duel.DuelTracker(config, BetterLokaClient::duelLog, BetterLokaClient::lokaApi).register();
         new com.betterloka.helper.ImportantWaypointsHud(config).register();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -273,10 +271,10 @@ public class BetterLokaClient implements ClientModInitializer {
             }
         });
 
-        if ("1".equals(System.getenv("BETTERLOKA_SHOTS"))) {
+        if (DEV && "1".equals(System.getenv("BETTERLOKA_SHOTS"))) {
             DevShots.register();
         }
-        if (java.util.Set.of("1", "map", "waypoints", "shrines", "translator", "market", "fights", "helper", "finder", "v41", "v42", "v43", "v46", "v48", "logo", "duel", "zoomspam", "video").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
+        if (DEV && java.util.Set.of("1", "map", "waypoints", "shrines", "translator", "market", "fights", "helper", "finder", "v41", "v42", "v43", "v46", "v48", "logo", "duel", "zoomspam", "video").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
             DevDiagnostics.register();
         }
 
@@ -309,22 +307,9 @@ public class BetterLokaClient implements ClientModInitializer {
         return FabricLoader.getInstance().getConfigDir().resolve(BetterLoka.MOD_ID);
     }
 
-    /** Guards the nameplate mixin, which runs for every player every frame. */
     /** Conquest Elo, from loka-elo.pages.dev. */
     public static com.betterloka.stats.EloService elo() {
         return elo;
-    }
-
-    public static boolean isNameplatePingEnabled() {
-        return config != null && config.showNameplatePing();
-    }
-
-    public static boolean isNameplateEloEnabled() {
-        return config != null && config.showNameplateElo() && elo != null;
-    }
-
-    public static boolean isNameplateKdEnabled() {
-        return config != null && config.showNameplateKd() && nameplateKd != null;
     }
 
     public static BetterLokaConfig config() {
@@ -337,30 +322,6 @@ public class BetterLokaClient implements ClientModInitializer {
      * The Loka Assistant client. It logs in by telling Mojang the player is "joining" the assistant
      * server's one-time id, as joining any server does; the token goes only to Mojang.
      */
-    /** Sends a finished duel to the duel statistics, if the player shares them and it was played on this account. */
-    private static void shareDuel(com.betterloka.duel.DuelLog.Entry entry) {
-        Minecraft client = Minecraft.getInstance();
-        if (!config.duelShare() || client.player == null
-                || !com.betterloka.duel.DuelReport.playedBy(entry, client.player.getUUID())) {
-            return;
-        }
-        com.google.gson.JsonObject report = com.betterloka.duel.DuelReport.of(entry, BetterLoka.VERSION);
-        if (report == null) {
-            return;
-        }
-        assistant().reportDuel(report).whenComplete((kept, failure) -> {
-            if (failure != null) {
-                BetterLoka.LOGGER.info("[betterloka] duel #{} not shared: {}", entry.id(), failure.getMessage());
-            } else {
-                BetterLoka.LOGGER.info("[betterloka] duel #{} shared ({})", entry.id(), kept ? "kept" : "already there");
-                client.execute(() -> {
-                    com.betterloka.gui.DuelScreen.forgetShared(entry.opponentUuid());
-                    com.betterloka.gui.DuelScreen.forgetShared(entry.selfUuid());
-                });
-            }
-        });
-    }
-
     public static synchronized AssistantClient assistant() {
         if (assistant == null) {
             assistant = new AssistantClient(
@@ -388,7 +349,7 @@ public class BetterLokaClient implements ClientModInitializer {
         return duelLog;
     }
 
-    /** Duelists' ranked records, for the duel screens. */
+    /** The player's own ranked record, for the duel screen. */
     public static com.betterloka.duel.Duelists duelists() {
         return duelists;
     }
@@ -558,10 +519,6 @@ public class BetterLokaClient implements ClientModInitializer {
     /** The lane for long jobs nobody is watching, such as building the battle archive. */
     public static java.util.concurrent.ExecutorService backgroundExecutor() {
         return transport.backgroundExecutor();
-    }
-
-    public static NameplateKdService nameplateKd() {
-        return nameplateKd;
     }
 
     public static TranslationService translations() {

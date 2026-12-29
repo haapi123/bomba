@@ -70,7 +70,6 @@ class KdColorsTest {
 
     @Test
     void guiThemeUsesTheSameTable() {
-        assertEquals(KdColors.getKdColor(7.0), GuiTheme.nameplateRatioColor(7.0));
         assertEquals(KdColors.getKdColorArgb(7.0), GuiTheme.ratioColor(7.0));
     }
 

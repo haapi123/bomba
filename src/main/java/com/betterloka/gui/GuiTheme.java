@@ -84,16 +84,6 @@ public final class GuiTheme {
         }
     }
 
-    /**
-     * K/D colour for a nameplate, from the one table in {@link KdColors}.
-     *
-     * <p>Returned without an alpha channel, which is what {@code Text.withColor} takes. Screen
-     * drawing wants ARGB — use {@link #ratioColor(double)} there, or the text renders invisible.
-     */
-    public static int nameplateRatioColor(double ratio) {
-        return KdColors.getKdColor(ratio);
-    }
-
     /** The same K/D colour, opaque, for drawing into a screen. */
     public static int ratioColor(double ratio) {
         return KdColors.getKdColorArgb(ratio);

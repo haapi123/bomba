@@ -2,9 +2,6 @@ package com.betterloka.api.model;
 
 import com.google.gson.JsonObject;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * A battle Loka has on its books: declared and waiting, or already under way.
  *
@@ -23,20 +20,6 @@ public record ScheduledFight(String id, String territoryId, String name, String 
                              long timeStarted, double attackerStrength, double defenderStrength) {
 
     /**
-     * One player on a fight's sheet.
-     *
-     * @param identityId the player's identity, which resolves to a name through
-     *                   {@code /players/search/findByIdentityId}
-     * @param state      {@code REGISTERED} for somebody down to warp in, {@code ENTERED} or
-     *                   {@code PARTICIPATED} for somebody who did
-     */
-    public record Warper(String uuid, String identityId, String townId, String state, int kills, int deaths) {
-        public boolean present() {
-            return "ENTERED".equals(state) || "PARTICIPATED".equals(state);
-        }
-    }
-
-    /**
      * One side's turnout: who signed up, and who actually came.
      *
      * <p>Loka records a {@code participationState} against each player — {@code REGISTERED} for
@@ -45,31 +28,26 @@ public record ScheduledFight(String id, String territoryId, String name, String 
      * the screen can honestly put a slash between.
      *
      * @param present  players who warped in
-     * @param signedUp everybody on the sheet, present or not
-     * @param players  each of them
+     * @param signedUp everybody on the sheet, present or not. Only the numbers are kept, not who
      */
-    public record Side(int present, int signedUp, List<Warper> players) {
+    public record Side(int present, int signedUp) {
         static Side of(JsonObject json, String key) {
             JsonObject side = Json.object(json, key);
             if (side == null) {
-                return new Side(0, 0, List.of());
+                return new Side(0, 0);
             }
             int present = 0;
-            List<Warper> players = new ArrayList<>();
             for (var entry : side.entrySet()) {
                 if (!entry.getValue().isJsonObject()) {
                     continue;
                 }
                 JsonObject player = entry.getValue().getAsJsonObject();
-                Warper warper = new Warper(entry.getKey(), Json.string(player, "identityId"),
-                        Json.string(player, "townId"), Json.string(player, "participationState"),
-                        Json.integer(player, "kills", 0), Json.integer(player, "deaths", 0));
-                players.add(warper);
-                if (warper.present()) {
+                String state = Json.string(player, "participationState");
+                if ("ENTERED".equals(state) || "PARTICIPATED".equals(state)) {
                     present++;
                 }
             }
-            return new Side(present, side.size(), List.copyOf(players));
+            return new Side(present, side.size());
         }
     }
 

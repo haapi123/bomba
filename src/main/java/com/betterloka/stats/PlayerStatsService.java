@@ -4,8 +4,6 @@ import com.betterloka.BetterLoka;
 import com.betterloka.api.ApiException;
 import com.betterloka.api.EldritchApi;
 import com.betterloka.api.LokaApi;
-import com.betterloka.api.model.BattleParticipant;
-import com.betterloka.api.model.BattleZone;
 import com.betterloka.api.model.EldritchStats;
 import com.betterloka.api.model.FightDetail;
 import com.betterloka.api.model.LokaPlayer;
@@ -271,7 +269,7 @@ public final class PlayerStatsService {
         // Town details and the live-battle check are deliberately absent here: they are several more
         // requests for decoration, and the headline should not wait on them.
         return new PlayerProfile(current, stats.name(), rank, uuid, firstSeen, null, stats.town(), stats,
-                fightingFor, false, List.copyOf(pending),
+                fightingFor, List.copyOf(pending),
                 pending.isEmpty() ? PlayerProfile.FightsState.READY : PlayerProfile.FightsState.LOADING);
     }
 
@@ -297,11 +295,11 @@ public final class PlayerStatsService {
         String name = record.name() != null && !record.name().isBlank() ? record.name() : profile.name();
         return new PlayerProfile(name, profile.careerName(), record.rank(),
                 profile.uuid() != null ? profile.uuid() : record.uuid(), record.firstSeen(), profile.town(),
-                profile.townName(), profile.stats(), profile.fightingFor(), profile.inFightNow(),
+                profile.townName(), profile.stats(), profile.fightingFor(),
                 profile.recentFights(), profile.fightsState());
     }
 
-    /** The town roster and the in-fight flag, both off the headline's critical path. */
+    /** The town roster, off the headline's critical path. */
     private LokaTown resolveTown(PlayerProfile profile) {
         try {
             if (profile.uuid() != null) {
@@ -325,9 +323,6 @@ public final class PlayerStatsService {
 
         CompletableFuture<LokaTown> townLookup =
                 CompletableFuture.supplyAsync(() -> resolveTown(profile), eldritch.bulkExecutor());
-        CompletableFuture<Boolean> fighting = CompletableFuture.supplyAsync(
-                () -> isInFightNow(profile.name(), profile.uuid()), eldritch.bulkExecutor());
-
         List<FightSummary> rows = profile.recentFights();
         List<CompletableFuture<FightSummary>> tasks = new ArrayList<>(rows.size());
         for (FightSummary row : rows) {
@@ -364,7 +359,7 @@ public final class PlayerStatsService {
 
         return new PlayerProfile(profile.name(), profile.careerName(), profile.rank(), profile.uuid(),
                 profile.firstSeen(),
-                townLookup.join(), profile.townName(), profile.stats(), fightingFor, fighting.join(),
+                townLookup.join(), profile.townName(), profile.stats(), fightingFor,
                 List.copyOf(resolved),
                 anyDetail ? PlayerProfile.FightsState.READY : PlayerProfile.FightsState.UNAVAILABLE);
     }
@@ -372,24 +367,5 @@ public final class PlayerStatsService {
     /** EldritchBot stores UUIDs without dashes, and 302s away from the dashed form. */
     private static String undashed(UUID uuid) {
         return uuid.toString().replace("-", "");
-    }
-
-    /** EldritchBot only publishes finished fights, so a battle in progress has to come from Loka. */
-    private boolean isInFightNow(String name, UUID uuid) {
-        if (uuid == null) {
-            return false;
-        }
-        try {
-            for (BattleZone battle : loka.fetchActiveBattles()) {
-                for (BattleParticipant participant : battle.participants()) {
-                    if (uuid.equals(participant.uuid())) {
-                        return true;
-                    }
-                }
-            }
-        } catch (ApiException e) {
-            BetterLoka.LOGGER.debug("Could not check active battles for {}", name, e);
-        }
-        return false;
     }
 }

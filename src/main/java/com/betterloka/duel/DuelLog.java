@@ -14,16 +14,17 @@ import java.util.UUID;
  * Every duel this mod has counted, kept on this computer.
  *
  * <p>Loka publishes ladders — this season's wins and losses, and each past season's final table —
- * but not who played whom. So the matches behind "your last five", the record between two players,
- * and somebody's usual ping exist only where the mod was there to see them: here. Nothing in it is
- * sent anywhere.
+ * but not who played whom. So the player's own record against somebody, and their own usual ping,
+ * exist only where the mod was there to see them: here. It holds the player's own numbers only —
+ * of the opponent, just who they were — and nothing in it is sent anywhere. What versions before
+ * 0.66 kept about opponents is not read, and is gone from the file the next time it is written.
  */
 public final class DuelLog {
     /** How many duels are kept; the oldest go first. */
     static final int KEEP = 300;
 
     /**
-     * One side of a duel, as counted.
+     * The player's numbers in one duel, as counted.
      *
      * @param pots splash Instant Health II thrown; {@code null} for duels counted before 0.57
      */
@@ -80,7 +81,7 @@ public final class DuelLog {
      *                 ranked record on Loka); {@code null} while it is not known
      */
     public record Entry(int id, long at, String selfName, String self, String opponentName, String opponent,
-                        String result, long millis, Side you, Side them, Ping yourPing, Ping theirPing,
+                        String result, long millis, Side you, Ping yourPing,
                         String ladder, String resultBy) {
         public DuelStats.Result outcome() {
             try {
@@ -144,11 +145,11 @@ public final class DuelLog {
 
     /** Adds a finished duel and saves the log. @return the duel as kept, with its number */
     public synchronized Entry add(long at, String selfName, UUID self, String opponentName, UUID opponent,
-                                  DuelStats.Summary summary, PingTrace.Summary yourPing, PingTrace.Summary theirPing) {
+                                  DuelStats.Summary summary, PingTrace.Summary yourPing) {
         load();
         Entry entry = new Entry(next++, at, selfName, self == null ? null : self.toString(), opponentName,
                 opponent == null ? null : opponent.toString(), summary.result().name(), summary.millis(),
-                Side.of(summary.you()), Side.of(summary.them()), Ping.of(yourPing), Ping.of(theirPing), null,
+                Side.of(summary.you()), Ping.of(yourPing), null,
                 summary.result() == DuelStats.Result.UNKNOWN ? null : "fight");
         entries.add(entry);
         while (entries.size() > KEEP) {
@@ -176,7 +177,7 @@ public final class DuelLog {
             boolean take = result != null && result != DuelStats.Result.UNKNOWN
                     && (old.outcome() == DuelStats.Result.UNKNOWN || "profile".equals(by));
             Entry updated = new Entry(old.id(), old.at(), old.selfName(), old.self(), old.opponentName(), old.opponent(),
-                    take ? result.name() : old.result(), old.millis(), old.you(), old.them(), old.yourPing(), old.theirPing(),
+                    take ? result.name() : old.result(), old.millis(), old.you(), old.yourPing(),
                     ladder != null ? ladder : old.ladder(), take ? by : old.resultBy());
             if (!updated.equals(old)) {
                 entries.set(i, updated);
@@ -238,22 +239,16 @@ public final class DuelLog {
     }
 
     /**
-     * The average of a player's ping over the duels it was read in: the opponent's, or with
-     * {@code opponent} the account's own UUID, the player's own.
+     * The average of the account's own ping over the duels it was read in.
      *
      * @return the average and how many duels it is of, or {@code null} with none
      */
-    public synchronized int[] averagePing(UUID player, String name) {
+    public synchronized int[] averagePing(UUID self) {
         load();
         long sum = 0;
         int duels = 0;
         for (Entry entry : entries) {
-            Ping ping = null;
-            if (isOpponent(entry, player, name)) {
-                ping = entry.theirPing();
-            } else if (player != null && player.equals(entry.selfUuid())) {
-                ping = entry.yourPing();
-            }
+            Ping ping = self != null && self.equals(entry.selfUuid()) ? entry.yourPing() : null;
             if (ping != null && ping.known()) {
                 sum += ping.average();
                 duels++;

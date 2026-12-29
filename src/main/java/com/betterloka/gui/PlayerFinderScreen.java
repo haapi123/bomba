@@ -70,8 +70,8 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     private static final int SEARCH_BUTTON_WIDTH = 60;
     private static final int SEARCH_HEIGHT = 20;
     private static final int TAB_HEIGHT = 16;
-    /** The nameplate switches along the bottom, and the gap above them. */
-    private static final int FOOTER = 18 + 6;
+    /** The gap under everything. */
+    private static final int FOOTER = 4;
 
     private static final int STAND_WIDTH = 132;
     private static final int TAG_HEIGHT = 38;
@@ -108,7 +108,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     private Component error;
     private boolean searching;
 
-    /** Ranked 1v1: this season's standings, and the best rank of any season. */
+    /** The player's own ranked 1v1, on their own profile only: this season's standings, and the best rank. */
     private List<ArenaService.Standing> arenaCurrent = List.of();
     private List<ArenaService.Standing> arenaBest = List.of();
     private boolean arenaLoading;
@@ -206,36 +206,6 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
             tabX += share + 4;
         }
 
-        // The nameplate switches, in one row under everything: "Above nameplates:" and a short
-        // switch each for the K/D, the Elo and the ping.
-        int rowWidth = width;
-        int rowLeft = left;
-        int rowY = window.bottom() - 18;
-        int labelWidth = this.font.width(Component.translatable("betterloka.finder.nameplates")) + 6;
-        int each = (rowWidth - labelWidth - 4 * 2) / 3;
-        nameplatesLabelX = rowLeft;
-        int x = rowLeft + labelWidth;
-        addRenderableWidget(Button.builder(switchLabel("betterloka.finder.kd_short",
-                        BetterLokaClient.config().showNameplateKd()), button -> {
-                    BetterLokaClient.config().setShowNameplateKd(!BetterLokaClient.config().showNameplateKd());
-                    button.setMessage(switchLabel("betterloka.finder.kd_short", BetterLokaClient.config().showNameplateKd()));
-                })
-                .bounds(x, rowY, each, 18).build());
-        x += each + 4;
-        addRenderableWidget(Button.builder(switchLabel("betterloka.finder.elo",
-                        BetterLokaClient.config().showNameplateElo()), button -> {
-                    BetterLokaClient.config().setShowNameplateElo(!BetterLokaClient.config().showNameplateElo());
-                    button.setMessage(switchLabel("betterloka.finder.elo", BetterLokaClient.config().showNameplateElo()));
-                })
-                .bounds(x, rowY, each, 18).build());
-        x += each + 4;
-        addRenderableWidget(Button.builder(switchLabel("betterloka.finder.ping",
-                        BetterLokaClient.config().showNameplatePing()), button -> {
-                    BetterLokaClient.config().setShowNameplatePing(!BetterLokaClient.config().showNameplatePing());
-                    button.setMessage(switchLabel("betterloka.finder.ping", BetterLokaClient.config().showNameplatePing()));
-                })
-                .bounds(x, rowY, rowLeft + rowWidth - x, 18).build());
-
         if (wideModel == null) {
             EntityModelSet models = this.minecraft.getEntityModels();
             wideModel = new Model.Simple(models.bakeLayer(ModelLayers.PLAYER), RenderTypes::entityTranslucent);
@@ -261,28 +231,6 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         }
     }
 
-    /** {@code K/D: ON}, the state in green or grey. */
-    private static Component switchLabel(String key, boolean on) {
-        return Component.translatable(key).append(": ").append(
-                Component.translatable(on ? "betterloka.toggle.on" : "betterloka.toggle.off")
-                        .withStyle(on ? ChatFormatting.GREEN : ChatFormatting.GRAY));
-    }
-
-    /** Where "Above nameplates:" is written, left of its switches. */
-    private int nameplatesLabelX;
-
-    /**
-     * The searched player's ping, if they are on this server's player list right now; -1 if not.
-     * Live: read every frame from the list the server keeps the game up to date with.
-     */
-    private int livePing() {
-        if (profile == null || profile.uuid() == null || this.minecraft == null || this.minecraft.getConnection() == null) {
-            return -1;
-        }
-        net.minecraft.client.multiplayer.PlayerInfo listed = this.minecraft.getConnection().getPlayerInfo(profile.uuid());
-        return listed == null ? -1 : listed.getLatency();
-    }
-
     /** The player's Conquest Elo, if they are rated; looked up locally, so it costs nothing. */
     private EloService.Entry rating() {
         EloService service = BetterLokaClient.elo();
@@ -293,6 +241,35 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         return entry != null || profile.uuid() != null ? entry : service.byName(profile.name());
     }
 
+
+    /**
+     * Whether the profile is the player's own. Ranked 1v1 shows only then: Loka's staff allow a mod to
+     * show the player their own duel statistics, not another player's.
+     */
+    private boolean own(PlayerProfile shown) {
+        return shown != null && shown.uuid() != null && this.minecraft != null
+                && shown.uuid().equals(this.minecraft.getUser().getProfileId());
+    }
+
+    /** Asks for the ranked 1v1 record, once, if the profile is the player's own. */
+    private void loadOwnRanked(PlayerProfile shown, int generation) {
+        if (!own(shown) || arenaLoading || !arenaCurrent.isEmpty()) {
+            return;
+        }
+        arenaLoading = true;
+        arenaHistoryLoading = true;
+        ArenaService arena = BetterLokaClient.arenaStats();
+        arena.current(shown.name(), shown.uuid()).whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
+            arenaLoading = false;
+            arenaCurrent = throwable != null ? List.of() : standings;
+        }));
+        arena.best(shown.name(), shown.uuid()).whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
+            arenaHistoryLoading = false;
+            if (throwable == null) {
+                arenaBest = standings;
+            }
+        }));
+    }
 
     private void search() {
         String name = nameField.getValue().trim();
@@ -305,18 +282,10 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         skin = null;
         arenaCurrent = List.of();
         arenaBest = List.of();
-        arenaLoading = true;
-        arenaHistoryLoading = true;
+        arenaLoading = false;
+        arenaHistoryLoading = false;
         scrollPanel.reset();
         int generation = ++searchGeneration;
-
-        // The ladders are a separate service from the career pages, so they are asked in parallel
-        // rather than lengthening the profile's critical path.
-        ArenaService arena = BetterLokaClient.arenaStats();
-        arena.current(name, null).whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
-            arenaLoading = false;
-            arenaCurrent = throwable != null ? List.of() : standings;
-        }));
 
         // The battle archive is what the format split and the month are taken from, and it is built
         // on demand: a search is the first sign anybody wants it.
@@ -328,15 +297,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
             searching = false;
             error = null;
             showProfile(headline);
-            // Names change between seasons, so the historical index is searched by UUID once Loka's
-            // record of the account has supplied one.
-            arena.best(headline.name(), headline.uuid())
-                    .whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
-                        arenaHistoryLoading = false;
-                        if (throwable == null) {
-                            arenaBest = standings;
-                        }
-                    }));
+            loadOwnRanked(headline, generation);
         })).whenComplete((result, throwable) -> applyOnClientThread(generation, () -> {
             searching = false;
             if (throwable != null) {
@@ -344,6 +305,8 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
                 error = describe(name, throwable);
             } else {
                 showProfile(result);
+                // Whose account it is can come only now, with Loka's own record of them.
+                loadOwnRanked(result, generation);
                 error = null;
             }
         }));
@@ -453,9 +416,6 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         lastMouseY = mouseY;
         hoveredTrait = null;
 
-        context.text(this.font, Component.translatable("betterloka.finder.nameplates"), nameplatesLabelX,
-                window.bottom() - 13, GuiTheme.MUTED);
-
         long now = System.currentTimeMillis();
         float seconds = lastFrame == 0 ? 0 : Math.min(0.25f, (now - lastFrame) / 1000f);
         lastFrame = now;
@@ -556,11 +516,9 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         context.centeredText(this.font, name, centreX, y, GuiTheme.ACCENT);
         y += LINE + 3;
 
-        String badge = profile.inFightNow()
-                ? Component.translatable("betterloka.finder.live").getString()
-                : (profile.rank() == null ? null : profile.rank().toUpperCase(Locale.ROOT));
+        String badge = profile.rank() == null ? null : profile.rank().toUpperCase(Locale.ROOT);
         if (badge != null) {
-            int badgeColor = profile.inFightNow() ? GuiTheme.LIVE : 0xFFB8B8C8;
+            int badgeColor = 0xFFB8B8C8;
             int badgeWidth = this.font.width(badge) + CHIP_PADDING * 2;
             GuiTheme.chip(context, centreX - badgeWidth / 2, y, badgeWidth, CHIP_HEIGHT, badgeColor);
             context.centeredText(this.font, badge, centreX, y + 3, badgeColor);
@@ -578,17 +536,6 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         context.centeredText(this.font, this.font.plainSubstrByWidth(when, STAND_WIDTH - 12), centreX, y,
                 GuiTheme.TEXT);
         y += LINE + 3;
-
-        // On this server right now: their ping, live.
-        int ping = livePing();
-        if (ping >= 0) {
-            Component online = Component.translatable("betterloka.finder.online_ping",
-                    Component.literal(ping + " ms").withColor(PingColors.color(ping)));
-            int dot = this.font.width(online) + 8;
-            context.fill(centreX - dot / 2, y + 2, centreX - dot / 2 + 4, y + 6, GuiTheme.GOOD);
-            context.text(this.font, online, centreX - dot / 2 + 7, y, GuiTheme.GOOD);
-            y += LINE + 2;
-        }
 
         // Their town, while there is room above the tag for it.
         String townName = profile.displayTown();
@@ -714,8 +661,10 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         y = renderFormatSplit(context, x, y, width);
         y += SECTION_GAP - TILE_GAP;
 
-        y = section(context, x, y, width, Component.translatable("betterloka.finder.ranked"));
-        y = renderRankedCards(context, x, y, width);
+        if (own(profile)) {
+            y = section(context, x, y, width, Component.translatable("betterloka.finder.ranked"));
+            y = renderRankedCards(context, x, y, width);
+        }
 
         if (!profile.recentFights().isEmpty()) {
             y += SECTION_GAP - TILE_GAP;

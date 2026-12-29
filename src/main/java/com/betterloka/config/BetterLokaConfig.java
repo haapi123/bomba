@@ -18,13 +18,6 @@ import java.nio.file.StandardCopyOption;
 public final class BetterLokaConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    /** Show each player's K/D beside their nameplate in the world. */
-    private boolean showNameplateKd = false;
-    /** Conquest Elo beside each player's name tag, like the K/D. Off until turned on. */
-    private boolean showNameplateElo = false;
-    /** Each player's ping beside their name tag, live from the player list. Off until turned on. */
-    private boolean showNameplatePing = false;
-
     /** The language chat is translated into in the Translator: the player's own. */
     private String nativeLanguage = "pl";
 
@@ -98,15 +91,8 @@ public final class BetterLokaConfig {
      */
     private double coordsHudX = 0.0;
     private double coordsHudY = 0.0;
-    /** Whether each duel ends with its hit statistics in chat. On: it only ever writes to the player. */
+    /** Whether each duel ends with the player's own statistics in chat. On: it only ever writes to the player. */
     private boolean duelStats = true;
-    /** Whether "Match Ready!" opens the screen with both duelists. On. */
-    private boolean duelScreen = true;
-    /**
-     * Whether each duel's numbers go to the BetterLoka server's duel statistics, which the duel
-     * screens show averages from. On; the switch is in Loka Helper.
-     */
-    private boolean duelShare = true;
     /**
      * The continents whose important places are marked, by id. Empty until the player switches one
      * on: every continent starts off.
@@ -305,24 +291,6 @@ public final class BetterLokaConfig {
         save();
     }
 
-    public boolean duelShare() {
-        return duelShare;
-    }
-
-    public void setDuelShare(boolean duelShare) {
-        this.duelShare = duelShare;
-        save();
-    }
-
-    public boolean duelScreen() {
-        return duelScreen;
-    }
-
-    public void setDuelScreen(boolean duelScreen) {
-        this.duelScreen = duelScreen;
-        save();
-    }
-
     public static final int SHRINE_COOLDOWN_MIN = 1;
     public static final int SHRINE_COOLDOWN_MAX = 180;
 
@@ -338,15 +306,6 @@ public final class BetterLokaConfig {
     /** Whether a kind's waypoints are drawn: its own switch and the master one both on. */
     public boolean shrineShown(ShrineKind kind) {
         return shrineWaypointsEnabled && shrineKindEnabled(kind);
-    }
-
-    public boolean showNameplatePing() {
-        return showNameplatePing;
-    }
-
-    public void setShowNameplatePing(boolean showNameplatePing) {
-        this.showNameplatePing = showNameplatePing;
-        save();
     }
 
     public String calculatorTown() {
@@ -368,24 +327,6 @@ public final class BetterLokaConfig {
 
     public void setAssistantNoticeAccepted(boolean assistantNoticeAccepted) {
         this.assistantNoticeAccepted = assistantNoticeAccepted;
-        save();
-    }
-
-    public boolean showNameplateElo() {
-        return showNameplateElo;
-    }
-
-    public void setShowNameplateElo(boolean showNameplateElo) {
-        this.showNameplateElo = showNameplateElo;
-        save();
-    }
-
-    public boolean showNameplateKd() {
-        return showNameplateKd;
-    }
-
-    public void setShowNameplateKd(boolean showNameplateKd) {
-        this.showNameplateKd = showNameplateKd;
         save();
     }
 

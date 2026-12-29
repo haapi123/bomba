@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
- * A duelist's ranked record for the duel screens: their own profile on Loka (this season, every
+ * The player's own ranked record for the duel screen: their profile on Loka (this season, every
  * game of it) and the past seasons' tables (best rank, last season, career), put together.
  *
  * <p>Two requests at most per player — the profile, and the current ladders if they are not already
@@ -111,9 +111,6 @@ public final class Duelists {
     private record Held(CompletableFuture<Duelist> lookup, long at) {
     }
 
-    /** Development only: names to add as somebody's previous ones, by their current name in lower case. */
-    public static final Map<String, List<String>> DEV_PREVIOUS_NAMES = new ConcurrentHashMap<>();
-
     private final Supplier<LokaApi> loka;
     private final Supplier<ArenaService> arena;
     private final Supplier<com.betterloka.stats.EloService> elo;
@@ -141,11 +138,6 @@ public final class Duelists {
     /** The season tables' names, then Loka Elo's, without the current one or repeats. */
     private List<String> previousNames(String current, UUID uuid, List<String> fromLadders) {
         java.util.LinkedHashMap<String, String> names = new java.util.LinkedHashMap<>();
-        List<String> dev = current == null ? null : DEV_PREVIOUS_NAMES.get(current.toLowerCase(Locale.ROOT));
-        if (dev != null) {
-            fromLadders = new java.util.ArrayList<>(fromLadders);
-            fromLadders.addAll(dev);
-        }
         for (String name : fromLadders) {
             names.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
         }

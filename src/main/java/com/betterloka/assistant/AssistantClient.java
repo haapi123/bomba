@@ -216,32 +216,6 @@ public final class AssistantClient {
         });
     }
 
-    /**
-     * What BetterLoka players' mods have seen of one player in duels: averages over their latest
-     * reported duels. Shares are 0–100, or -1 with nothing to go on.
-     */
-    public record SharedStats(int observations, int reporters, int ping, int accuracy, int critShare, int sweepShare,
-                              double combo, double pots, int potDuels) {
-    }
-
-    /** Sends one finished duel to the server's duel statistics. */
-    public CompletableFuture<Boolean> reportDuel(JsonObject report) {
-        return call(() -> bool(authed("POST", "/v1/duels/report", report, 20), "kept"));
-    }
-
-    /** The duel statistics kept about {@code player}. */
-    public CompletableFuture<SharedStats> duelStats(java.util.UUID player) {
-        return call(() -> {
-            JsonObject request = new JsonObject();
-            request.addProperty("uuid", player.toString());
-            JsonObject body = authed("POST", "/v1/duels/player", request, 15);
-            return new SharedStats(integer(body, "observations", 0), integer(body, "reporters", 0),
-                    integer(body, "ping", -1), integer(body, "accuracy", -1), integer(body, "critShare", -1),
-                    integer(body, "sweepShare", -1), body.has("combo") ? body.get("combo").getAsDouble() : 0,
-                    body.has("pots") ? body.get("pots").getAsDouble() : 0, integer(body, "potDuels", 0));
-        });
-    }
-
     /** One line as the server translated it: the text, and the language it was written in (or {@code null}). */
     public record Translated(String text, String source) {
     }

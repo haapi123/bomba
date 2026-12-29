@@ -1,13 +1,12 @@
 package com.betterloka.towns;
 
 import com.betterloka.BetterLoka;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
 
@@ -24,9 +23,9 @@ import java.util.regex.Pattern;
  * endpoint — every field of both was checked. The one place it exists is the panel {@code /town
  * info} opens, as a line of item lore.
  *
- * <p>So this watches for that panel being open and reads it. Nothing is sent: the mod never runs the
- * command, it only looks at a screen the player opened themselves, which is the same thing the
- * player is looking at.
+ * <p>So this reads the item the player is pointing at in a container screen, as its tooltip is shown
+ * to them, and nothing else: the mod never runs the command, and does not look through the slots the
+ * player is not pointing at, as Loka allows inspecting only the item under the cursor.
  */
 public final class TownInfoReader {
     /** {@code Members: 69 (0 active)} — the line the whole feature exists for. */
@@ -37,51 +36,31 @@ public final class TownInfoReader {
     /** {@code Owner: bleood123abc}, used to tell a town panel from any other lore that has members. */
     private static final Pattern OWNER = Pattern.compile("Owner:\\s*(\\S+)", Pattern.CASE_INSENSITIVE);
 
-    /** How often the open screen is inspected. Cheap, but there is no reason to do it every frame. */
-    private static final int TICKS_BETWEEN_SCANS = 10;
-
     private final TownActivityStore store;
-    private int ticks;
-
-    /** The screen last read, so a panel left open is not re-read every half second. */
-    private Screen lastScanned;
+    /** The item last read, so a tooltip left open is not read again every frame. */
+    private ItemStack lastRead;
 
     public TownInfoReader(TownActivityStore store) {
         this.store = store;
     }
 
     public void register() {
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (++ticks < TICKS_BETWEEN_SCANS) {
-                return;
-            }
-            ticks = 0;
-            scan(client);
-        });
+        ItemTooltipCallback.EVENT.register((stack, tooltipContext, flag, lines) -> hovered(stack));
     }
 
-    private void scan(Minecraft client) {
+    private void hovered(ItemStack stack) {
+        Minecraft client = Minecraft.getInstance();
         Screen screen = client == null ? null : client.gui.screen();
-        if (!(screen instanceof AbstractContainerScreen<?> handled)) {
-            lastScanned = null;
+        if (!(screen instanceof AbstractContainerScreen<?>) || stack == lastRead) {
             return;
         }
-        if (screen == lastScanned) {
-            return;
-        }
-        lastScanned = screen;
-
+        lastRead = stack;
         // The panel's title is the town's name; the lore lives on one of the items inside it.
         String title = screen.getTitle() == null ? null : screen.getTitle().getString();
-        for (Slot slot : handled.getMenu().slots) {
-            TownInfoReading reading = read(slot.getItem(), title);
-            if (reading != null) {
-                if (store.record(reading)) {
-                    BetterLoka.LOGGER.info("Read {}: {} members, {} active", reading.townName(),
-                            reading.members(), reading.hasActive() ? reading.active() : "?");
-                }
-                return;
-            }
+        TownInfoReading reading = read(stack, title);
+        if (reading != null && store.record(reading)) {
+            BetterLoka.LOGGER.info("Read {}: {} members, {} active", reading.townName(),
+                    reading.members(), reading.hasActive() ? reading.active() : "?");
         }
     }
 

@@ -40,7 +40,7 @@ import java.util.Map;
  *       switch its markers on or off. Every continent starts off.</li>
  *   <li><b>HUD &amp; view</b> — coordinates on screen, the key that moves them, and a separate GUI
  *       scale for containers.</li>
- *   <li><b>Duels</b> — the screens before and after a duel, and the shared statistics.</li>
+ *   <li><b>Duels</b> — the player's own statistics after a duel.</li>
  * </ul>
  *
  * <p>Nothing here sends anything to the server or changes what the world looks like: no key sends a
@@ -604,12 +604,8 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
     private int drawDuels(GuiGraphicsExtractor context, int x, int y, int w) {
         y += pageHeader(context, x, y, w, Component.translatable("betterloka.helper.nav.duels"),
                 Component.translatable("betterloka.helper.page.duels"));
-        y = duelCard(context, x, y, w, Items.PLAYER_HEAD, "duel_screen", config().duelScreen(),
-                () -> config().setDuelScreen(!config().duelScreen()));
         y = duelCard(context, x, y, w, Items.WRITABLE_BOOK, "duel_stats", config().duelStats(),
                 () -> config().setDuelStats(!config().duelStats()));
-        y = duelCard(context, x, y, w, Items.ENDER_CHEST, "duel_share", config().duelShare(),
-                () -> config().setDuelShare(!config().duelShare()));
         return y - GAP;
     }
 

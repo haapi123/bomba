@@ -66,40 +66,6 @@ public final class EldritchApi {
     }
 
     /**
-     * Kills and deaths only, from the JSON endpoint. Small and quick, which is what the in-world
-     * nameplate overlay needs — the full page is 30 KB of HTML for the same two numbers.
-     *
-     * <p>The endpoint is case sensitive and answers {@code {}} for a name it does not know.
-     *
-     * @return the summary, or {@code null} if EldritchBot has never seen that player.
-     */
-    public EldritchStats fetchQuickStats(String name) throws ApiException {
-        // Background: the nameplate overlay fills in as players come into view, so it must never
-        // delay a lookup somebody is sitting in front of.
-        String body = transport.get(BASE_URL + "/api/player/" + encode(name), true);
-        try {
-            JsonElement parsed = JsonParser.parseString(body);
-            if (!parsed.isJsonObject()) {
-                return null;
-            }
-            JsonObject json = parsed.getAsJsonObject();
-            if (!json.has("name")) {
-                return null;
-            }
-            int wins = intOf(json, "wins");
-            int fights = intOf(json, "fights");
-            return new EldritchStats(
-                    stringOf(json, "name"), stringOf(json, "_id"), stringOf(json, "town"), null,
-                    intOf(json, "kills"), intOf(json, "deaths"), 0,
-                    0, 0, 0, 0,
-                    wins, Math.max(0, fights - wins), 0, 0, 0, 0,
-                    null, 0, List.of());
-        } catch (JsonSyntaxException e) {
-            throw new ApiException("Malformed response from EldritchBot for " + name, e);
-        }
-    }
-
-    /**
      * The player's full career record. Accepts a name in any casing or an undashed UUID; EldritchBot
      * redirects away for players it does not know, which surfaces as a not-found {@link ApiException}.
      */

@@ -396,7 +396,8 @@ final class FightsPanel {
         detailScroll.render(context, mouseX, mouseY);
     }
 
-    /** One side: who, which alliance, how strong, and who is warping in. */
+    /** One side: who, which alliance, how strong, and how many are warping in. Loka's
+     * records name them; the mod does not, as that would be tracking players. */
     private int side(GuiGraphicsExtractor context, Font font, ScheduledFight fight, boolean attacking,
                      int tx, int cy, int textWidth, long now) {
         int colour = attacking ? ATTACKER : DEFENDER;
@@ -430,30 +431,7 @@ final class FightsPanel {
         Component count = fight.started()
                 ? Component.translatable("betterloka.fights.in_fight", side.present(), side.signedUp())
                 : Component.translatable("betterloka.fights.warping_count", side.signedUp());
-        cy = wrap(context, font, count, tx, cy, textWidth, colour);
-
-        // Who: names fill in as they are looked up.
-        List<String> ids = new ArrayList<>();
-        StringBuilder names = new StringBuilder();
-        for (ScheduledFight.Warper warper : side.players()) {
-            if (warper.identityId() != null) {
-                ids.add(warper.identityId());
-            }
-            String player = warper.identityId() == null ? null
-                    : BetterLokaClient.market().sellerNameIfKnown(warper.identityId());
-            if (!names.isEmpty()) {
-                names.append(", ");
-            }
-            names.append(player == null ? "..." : player.isEmpty() ? "?" : player);
-            if (fight.started() && warper.present()) {
-                names.append(" (").append(warper.kills()).append('/').append(warper.deaths()).append(')');
-            }
-        }
-        BetterLokaClient.market().requestSellerNames(ids);
-        if (!names.isEmpty()) {
-            cy = wrap(context, font, Component.literal(names.toString()), tx + 4, cy, textWidth - 4, GuiTheme.TEXT);
-        }
-        return cy;
+        return wrap(context, font, count, tx, cy, textWidth, colour);
     }
 
     /** The Strength the fight moves, and the continent's ranking after each way it can go. */

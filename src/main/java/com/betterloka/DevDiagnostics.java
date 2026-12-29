@@ -1002,18 +1002,6 @@ public final class DevDiagnostics {
             }
         });
         step(90, () -> { });
-        mark("finder-nameplates");
-        for (String label : new String[] {"K/D:", "ELO:", "Ping:"}) {
-            glide(() -> buttonCentre(label), 10);
-            step(4, () -> realClick(label, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT));
-            step(14, () -> { });
-        }
-        step(40, () -> { });
-        step(1, () -> {
-            BetterLokaClient.config().setShowNameplateKd(false);
-            BetterLokaClient.config().setShowNameplateElo(false);
-            BetterLokaClient.config().setShowNameplatePing(false);
-        });
         mark("finder-end");
     }
 
@@ -2460,7 +2448,7 @@ public final class DevDiagnostics {
 
     /**
      * Duels: Loka Helper's new section (scrolled when the screen is short), "Match Ready!" answered
-     * with /join, and a fight against a dummy with a real sword — swings, hits, sweeps, a jump crit
+     * by nobody, and a fight against a dummy with a real sword — swings, hits, sweeps, a jump crit
      * and a miss — so the server's own packets go through the hooks, then the summary in chat.
      */
     /** Who the staged duel is against: a ranked player, for the ranked lines. */
@@ -2503,19 +2491,7 @@ public final class DevDiagnostics {
             server("execute in minecraft:the_nether run fill -6 100 -6 6 105 6 minecraft:air");
             server("effect give @a fire_resistance 600 0 true");
         });
-        // The arena's scoreboard names the opponent, as Loka's does; "Match Ready!" itself does not.
-        step(2, () -> {
-            BetterLokaClient.config().setDuelScreen(true);
-            server("scoreboard objectives add duel dummy \"Ranked Potion\"");
-            server("scoreboard objectives setdisplay sidebar duel");
-            server("scoreboard players set line1 duel 2");
-            server("scoreboard players display name line1 duel \"Opponent: " + DUEL_OPPONENT + "\"");
-            server("scoreboard players set line2 duel 1");
-            server("scoreboard players display name line2 duel \"Map: Nether\"");
-        });
         step(20, () -> {
-            com.betterloka.duel.Duelists.DEV_PREVIOUS_NAMES.put("knucior", java.util.List.of(
-                    "KnuciorPL", "xKnucior", "Knuc_", "PotGod2021", "Knucior_Old", "NotKnucior", "K_n_u_c"));
             if (FILMED) {
                 // Shown as Loka shows it; the tracker hears it below, as it would from the server.
                 client().gui.hud.getChat().addClientSystemMessage(matchReady(null).copy().withStyle(net.minecraft.ChatFormatting.GOLD));
@@ -2524,24 +2500,6 @@ public final class DevDiagnostics {
             BetterLoka.LOGGER.info("DIAG duel after Match Ready, screen: {}", client().gui.screen());
         });
         step(10, () -> server("execute in minecraft:the_nether run tp @a 0 100 0 0 0"));
-        // At the arena: the VS screen opens by itself, fills in, and goes when the countdown ends.
-        shot(40, "duel-arena-opened");
-        step(2, () -> BetterLoka.LOGGER.info("DIAG duel at the arena, screen: {}", client().gui.screen()));
-        shot(400, "duel-versus");
-        // Both panels scrolled to their ends: previous names at the bottom.
-        step(2, () -> scrollPanels(-30));
-        shot(20, "duel-versus-scrolled");
-        step(2, () -> scrollPanels(30));
-        // A long countdown line, as some arenas title it, then the plain numbers.
-        step(10, () -> server("title @a title \"Fight starts in 5 seconds\""));
-        shot(15, "duel-versus-countdown-long");
-        step(10, () -> server("title @a title \"3\""));
-        step(20, () -> server("title @a title \"2\""));
-        step(20, () -> server("title @a title \"1\""));
-        shot(5, "duel-versus-countdown");
-        step(30, () -> BetterLoka.LOGGER.info("DIAG duel after the countdown, screen: {}", client().gui.screen()));
-        shot(2, "duel-fight-on");
-        step(2, () -> server("scoreboard objectives remove duel"));
         step(20, () -> {
             BetterLoka.LOGGER.info("DIAG duel arrived at the duel: {} in {}", com.betterloka.duel.DuelTracker.get().devState(),
                     client().level.dimension());
@@ -2559,14 +2517,11 @@ public final class DevDiagnostics {
                 server("effect give @e[type=zombie] minecraft:slowness infinite 255 true");
             }
         });
-        // Its ping, as the player list would show it: 62, then a spike up, then one down.
-        step(8, () -> com.betterloka.duel.DuelTracker.get().devPing(duelZombie(), 62));
         shot(20, "duel-nether");
         // Full-strength hits standing still: a sword sweeps.
         for (int i = 0; i < 4; i++) {
             step(14, DevDiagnostics::attack);
         }
-        step(1, () -> com.betterloka.duel.DuelTracker.get().devPing(duelZombie(), 108));
         // Two crits: jump, and hit on the way down.
         step(2, () -> client().player.setXRot(30));
         for (int i = 0; i < 2; i++) {
@@ -2574,7 +2529,6 @@ public final class DevDiagnostics {
             step(8, DevDiagnostics::attack);
         }
         step(2, () -> client().player.setXRot(0));
-        step(1, () -> com.betterloka.duel.DuelTracker.get().devPing(duelZombie(), 80));
         // A miss: turned away, at the air.
         step(14, () -> client().player.setYRot(180));
         step(2, DevDiagnostics::attack);
@@ -2632,14 +2586,6 @@ public final class DevDiagnostics {
         shot(200, "duel-result");
         step(2, () -> scrollPanels(-30));
         shot(20, "duel-result-scrolled");
-        // Opened again once the duel has gone to the duel statistics: the database's numbers.
-        step(100, () -> {
-            com.betterloka.duel.DuelLog.Entry last = BetterLokaClient.duelLog().recent(client().player.getUUID(), 1).get(0);
-            BetterLoka.LOGGER.info("DIAG duel kept as {} by {} on {}", last.result(), last.resultBy(), last.ladder());
-            client().gui.setScreen(new com.betterloka.gui.DuelResultScreen(last));
-        });
-        step(60, () -> scrollPanels(-30));
-        shot(20, "duel-result-shared");
         // The ranked lines, if they had to follow the summary rather than come with it.
         step(400, DevDiagnostics::logDuelChat);
         shot(10, "duel-chat-later");

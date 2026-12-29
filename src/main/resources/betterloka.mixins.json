@@ -4,11 +4,9 @@
   "package": "com.betterloka.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "PlayerNameplateKdMixin",
     "DuelPacketsMixin",
     "DuelSwingMixin",
     "DuelChatClickMixin",
-    "DuelHudTitleMixin",
     "LokaButtonMixin",
     "LokaEditBoxMixin"
   ],

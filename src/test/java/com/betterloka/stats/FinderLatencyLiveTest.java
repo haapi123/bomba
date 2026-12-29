@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * The Player Finder, searched over and over against the live services while everything the game
- * runs in the background runs too: the battle archive, the market warm-up, the ranked ladders and a
- * stream of nameplate K/D lookups.
+ * runs in the background runs too: the battle archive, the market warm-up, and the ranked
+ * ladders.
  *
  * <p>Measurements rather than assertions, and against the real hosts, so opt in:
  * {@code ./gradlew test --tests '*FinderLatencyLiveTest' -Pbetterloka.live=true}.
@@ -41,7 +41,6 @@ class FinderLatencyLiveTest {
             PlayerStatsService stats = new PlayerStatsService(loka, eldritch, towns, dir.resolve("fights.json"));
             ArenaService arena = new ArenaService(new ArenaApi(transport), dir.resolve("arena.json"));
             BattleIndex battles = new BattleIndex(loka, dir.resolve("battles.json"));
-            NameplateKdService nameplates = new NameplateKdService(eldritch);
             EloService elo = new EloService(transport, dir.resolve("elo.json"), transport.backgroundExecutor());
             elo.start();
             stats.useElo(elo);
@@ -69,11 +68,6 @@ class FinderLatencyLiveTest {
             int round = 0;
             for (String name : NAMES) {
                 round++;
-                // Players walking past: their nameplates ask for K/D in the background.
-                for (String passer : List.of("haapi", "jagardumm", "slovakianbeast43", "maruguchi",
-                        "a" + round, "b" + round, "c" + round)) {
-                    nameplates.killDeathOf(passer);
-                }
                 if (round % 4 == 0) {
                     market.sweep(true);
                 }

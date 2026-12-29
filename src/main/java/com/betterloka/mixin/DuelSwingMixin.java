@@ -9,8 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * The player's own swings for the duel statistics: a left click that swings the arm — at another
- * player or at the air, not at a block being mined. The server shows everybody else's swings, but
- * never a player's own back to them, so this is the one thing counted on this side.
+ * player or at the air, not at a block being mined.
  */
 @Mixin(Minecraft.class)
 abstract class DuelSwingMixin {

@@ -79,20 +79,6 @@ class LiveStatsTest {
     }
 
     @Test
-    void quickStatsPowerTheNameplateOverlay() throws Exception {
-        try (HttpTransport transport = new HttpTransport()) {
-            EldritchApi api = new EldritchApi(transport);
-            EldritchStats quick = api.fetchQuickStats(PLAYER);
-
-            assertNotNull(quick, "the JSON endpoint should know this player");
-            assertEquals(PLAYER, quick.name());
-            assertTrue(quick.kills() > 0 && quick.deaths() > 0);
-            assertTrue(quick.killDeathRatio() > 0);
-            System.out.printf("nameplate K/D for %s: %.2f%n", quick.name(), quick.killDeathRatio());
-        }
-    }
-
-    @Test
     void buildsAWholeProfileInAHandfulOfRequests() throws Exception {
         try (HttpTransport transport = new HttpTransport()) {
             LokaApi loka = new LokaApi(transport);
@@ -361,7 +347,7 @@ class LiveStatsTest {
 
             var profile = new PlayerProfile(stats.name(), stats.name(), null, null, null, null,
                     stats.town(), stats,
-                    null, false, java.util.List.of(), PlayerProfile.FightsState.READY);
+                    null, java.util.List.of(), PlayerProfile.FightsState.READY);
             var traits = com.betterloka.stats.PlayerTrait.of(profile, java.util.List.of(),
                     java.time.LocalDate.now());
 

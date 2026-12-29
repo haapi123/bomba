@@ -22,21 +22,18 @@ class DuelTest {
         assertFalse(DuelMessages.isMatchReady(null));
     }
 
-    /** Ten swings, six hits of which two crits and one sweep; them eight swings, three hits, one crit. */
+    /** Ten swings, six hits of which two crits and one sweep; hit back three times, one of them a crit. */
     private static DuelStats fight() {
         DuelStats duel = new DuelStats(ME, 0);
         long t = 1000;
         for (int i = 0; i < 10; i++) {
-            duel.swing(ME);
-        }
-        for (int i = 0; i < 8; i++) {
-            duel.swing(THEM);
+            duel.swing();
         }
         duel.hit(ME, THEM, t += 500);
         duel.crit(THEM, t);
         duel.hit(ME, THEM, t += 500);
         duel.hit(ME, THEM, t += 500);
-        duel.sweep(ME, t);
+        duel.sweep(t);
         duel.hit(THEM, ME, t += 500);
         duel.crit(ME, t);
         duel.hit(THEM, ME, t += 500);
@@ -49,55 +46,53 @@ class DuelTest {
     }
 
     @Test
-    void hitsCritsAndSweepsForBothSides() {
+    void thePlayersOwnHitsCritsAndSweeps() {
         DuelStats.Summary summary = fight().summary();
         assertEquals(THEM, summary.opponentId());
         DuelStats.Side you = summary.you();
         assertEquals(10, you.swings());
         assertEquals(6, you.hits());
         assertEquals(60, you.accuracy());
-        assertEquals(2, you.crits());
+        assertEquals(2, you.crits(), "the opponent's crit is not the player's");
         assertEquals(33, you.critShare(), "of the hits landed");
         assertEquals(1, you.sweeps());
         assertEquals(17, you.sweepShare());
         assertEquals(3, you.bestCombo(), "three in a row before being hit back");
-
-        DuelStats.Side them = summary.them();
-        assertEquals(8, them.swings());
-        assertEquals(3, them.hits());
-        assertEquals(38, them.accuracy());
-        assertEquals(1, them.crits());
-        assertEquals(2, them.bestCombo());
         assertEquals(4000, summary.millis(), "first hit to last");
         assertEquals(DuelStats.Result.UNKNOWN, summary.result());
     }
 
     @Test
-    void theOpponentIsWhoeverTradedTheMostHits() {
+    void nothingIsKeptAboutTheOpponentButWhoTheyWere() {
+        assertEquals(java.util.List.of("you", "opponentId", "startedAt", "endedAt", "result"),
+                java.util.Arrays.stream(DuelStats.Summary.class.getRecordComponents())
+                        .map(java.lang.reflect.RecordComponent::getName).toList());
+        assertEquals(java.util.List.of("id", "at", "selfName", "self", "opponentName", "opponent", "result", "millis",
+                        "you", "yourPing", "ladder", "resultBy"),
+                java.util.Arrays.stream(DuelLog.Entry.class.getRecordComponents())
+                        .map(java.lang.reflect.RecordComponent::getName).toList());
+    }
+
+    @Test
+    void theOpponentIsWhoeverThePlayerHitMost() {
         DuelStats duel = new DuelStats(ME, 0);
         duel.hit(BYSTANDER, ME, 100);
+        assertEquals(BYSTANDER, duel.opponent(), "nobody hit yet: whoever hit the player");
         duel.hit(ME, THEM, 200);
-        duel.hit(THEM, ME, 300);
+        duel.hit(BYSTANDER, ME, 300);
         assertEquals(THEM, duel.opponent());
         duel.hit(BYSTANDER, THEM, 400);
         assertEquals(THEM, duel.opponent(), "a fight between two others is not this player's");
     }
 
     @Test
-    void aDeathDecidesIt() {
-        DuelStats won = fight();
-        won.died(BYSTANDER, 9000);
-        assertFalse(won.decided(), "somebody else dying is nothing to do with it");
-        won.died(THEM, 9000);
-        assertTrue(won.decided());
-        assertTrue(won.over(9000));
-        assertEquals(DuelStats.Result.WON, won.summary().result());
-        won.hit(ME, THEM, 9500);
-        assertEquals(6, won.summary().you().hits(), "nothing counts after the end");
-
+    void thePlayersDeathLosesIt() {
         DuelStats lost = fight();
-        lost.died(ME, 9000);
+        lost.died(9000);
+        assertTrue(lost.over(9000));
         assertEquals(DuelStats.Result.LOST, lost.summary().result());
+        lost.hit(ME, THEM, 9500);
+        assertEquals(6, lost.summary().you().hits(), "nothing counts after the end");
     }
 
     @Test
@@ -110,12 +105,12 @@ class DuelTest {
     @Test
     void aMatchNobodyFoughtIsForgottenAndNeverReported() {
         DuelStats duel = new DuelStats(ME, 0);
-        duel.swing(ME);
+        duel.swing();
         assertFalse(duel.fought());
         assertFalse(duel.over(DuelStats.ARMED_TIMEOUT_MILLIS * 2), "not over: it never started");
         assertFalse(duel.stale(DuelStats.ARMED_TIMEOUT_MILLIS));
         assertTrue(duel.stale(DuelStats.ARMED_TIMEOUT_MILLIS + 1));
-        duel.died(ME, 10);
+        duel.died(10);
         assertFalse(duel.decided(), "a death before any fight is not a duel lost");
     }
 
@@ -123,7 +118,7 @@ class DuelTest {
     void aCritWithNoHitBeforeItIsNobodys() {
         DuelStats duel = new DuelStats(ME, 0);
         duel.crit(THEM, 100);
-        duel.sweep(BYSTANDER, 100);
+        duel.sweep(100);
         assertEquals(0, duel.summary().you().crits());
         assertEquals(0, duel.summary().you().sweeps());
     }
@@ -132,11 +127,11 @@ class DuelTest {
     void aCritOrSweepIsOnlyEverAKindOfHit() {
         DuelStats duel = new DuelStats(ME, 0);
         duel.hit(ME, THEM, 1000);
-        duel.sweep(ME, 1050);
-        duel.sweep(ME, 1100);
+        duel.sweep(1050);
+        duel.sweep(1100);
         assertEquals(1, duel.summary().you().sweeps(), "one hit, one sweep at most");
         // A blow into the target's flashing frames: the sound, no hit — not a sweep of anything.
-        duel.sweep(ME, 1000 + DuelStats.LINK_MILLIS + 200);
+        duel.sweep(1000 + DuelStats.LINK_MILLIS + 200);
         assertEquals(1, duel.summary().you().sweeps());
         duel.hit(ME, THEM, 2000);
         duel.crit(THEM, 2010);
@@ -174,18 +169,14 @@ class DuelTest {
     }
 
     @Test
-    void healPotsAreCountedForEachSideUntilTheEnd() {
+    void thePlayersHealPotsAreCountedUntilTheEnd() {
         DuelStats duel = new DuelStats(ME, 0);
-        duel.pot(ME);
-        duel.pot(THEM);
-        duel.pot(THEM);
+        duel.pot();
         duel.hit(ME, THEM, 100);
-        duel.pot(ME);
-        duel.pot(BYSTANDER);
+        duel.pot();
         assertEquals(2, duel.summary().you().pots());
-        assertEquals(2, duel.summary().them().pots(), "a bystander's pots are their own");
-        duel.died(THEM, 200);
-        duel.pot(ME);
+        duel.died(200);
+        duel.pot();
         assertEquals(2, duel.summary().you().pots(), "nothing counts after the end");
 
         DuelLog.Side side = DuelLog.Side.of(duel.summary().you());
@@ -197,9 +188,9 @@ class DuelTest {
     @Test
     void potsBeforeTheFightOnAnotherServerAreForgotten() {
         DuelStats duel = new DuelStats(ME, 0);
-        duel.pot(ME);
+        duel.pot();
         duel.rebind(7);
-        duel.pot(7);
+        duel.pot();
         duel.hit(7, THEM, 100);
         assertEquals(1, duel.summary().you().pots());
     }
@@ -208,15 +199,13 @@ class DuelTest {
     void fewerSwingsSeenThanHitsIsNoShareAtAll() {
         DuelStats duel = new DuelStats(ME, 0);
         duel.hit(ME, THEM, 100);
-        duel.hit(THEM, ME, 600);
-        duel.hit(THEM, ME, 1200);
-        duel.swing(THEM);
-        assertEquals(1, duel.summary().you().hits());
-        assertEquals(-1, duel.summary().you().accuracy(), "a hit with no swing seen: not 100%");
-        assertEquals(-1, duel.summary().them().accuracy(), "two hits, one swing seen: not 100% either");
-        duel.swing(THEM);
-        duel.swing(THEM);
-        assertEquals(67, duel.summary().them().accuracy());
+        duel.hit(ME, THEM, 700);
+        duel.swing();
+        assertEquals(2, duel.summary().you().hits());
+        assertEquals(-1, duel.summary().you().accuracy(), "two hits, one swing seen: not 100%");
+        duel.swing();
+        duel.swing();
+        assertEquals(67, duel.summary().you().accuracy());
         assertEquals(0, new DuelStats(ME, 0).summary().you().accuracy(), "nothing at all is 0, not unknown");
     }
 

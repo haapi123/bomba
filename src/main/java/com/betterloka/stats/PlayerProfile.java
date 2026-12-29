@@ -31,7 +31,6 @@ public record PlayerProfile(
         EldritchStats stats,
         /** The town they most recently fought for; Loka lets players reinforce towns not their own. */
         String fightingFor,
-        boolean inFightNow,
 
         List<FightSummary> recentFights,
         FightsState fightsState) {

@@ -41,13 +41,11 @@ class FightTimingTest {
     }
 
     @Test
-    void theIdAndTheWarpersComeOffTheRecord() {
+    void theIdAndTheTurnoutComeOffTheRecord() {
         ScheduledFight fight = fight(WEST_147, "west", "147", "d", false, 0);
         assertEquals(WEST_147, fight.id());
         assertEquals("147", fight.territoryNumber());
         assertEquals(2, fight.attackers().signedUp());
-        assertEquals(List.of("i1", "i2"), fight.attackers().players().stream()
-                .map(ScheduledFight.Warper::identityId).sorted().toList());
         assertEquals(1, fight.defenders().present());
         assertEquals(3, fight.warping());
         assertTrue(fight.reinforcementsAllowed());

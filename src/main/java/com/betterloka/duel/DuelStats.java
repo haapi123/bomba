@@ -4,24 +4,26 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * One duel, counted from what the server tells every player near a fight.
+ * One duel, counted for the player themself and nobody else.
  *
  * <ul>
- *   <li><b>Swings</b>: your own left clicks with a weapon in hand, and the swing animation the server
- *       shows of everybody else's.</li>
- *   <li><b>Hits</b>: the server's damage event, which names who hit whom; only melee (the attacker
- *       is also what did the damage, so not an arrow or a potion).</li>
- *   <li><b>Crits</b>: the crit animation the server plays on whoever was hit, credited to whoever
- *       just hit them.</li>
- *   <li><b>Sweeps</b>: the sweep sound, which the server plays where the attacker stands.</li>
+ *   <li><b>Swings</b>: their own left clicks with a weapon in hand.</li>
+ *   <li><b>Hits</b>: the server's damage event naming them as the attacker; only melee.</li>
+ *   <li><b>Crits</b>: the crit animation the server plays on whoever they just hit.</li>
+ *   <li><b>Sweeps</b>: the sweep sound, which the server plays where they stand.</li>
+ *   <li><b>Pots</b>: the splash Instant Health II they threw.</li>
  * </ul>
+ *
+ * <p>Nothing is counted for the opponent: Loka's staff allow a mod to read the player's own duel
+ * statistics, not the other player's. A blow the player takes ends their combo and shows the fight
+ * is still on, and that is all it is used for.
  *
  * <p>A crit or a sweep is only ever a kind of hit: each one is tied to a hit counted a moment before
  * it, and to only one. The server plays both even for a blow that lands while the target is still
- * flashing from the last one — which does next to nothing, sends no damage event, and is not counted
- * as a hit — so counted on their own they could come to more than the hits.
+ * flashing from the last one — which sends no damage event and is not counted as a hit — so counted
+ * on their own they could come to more than the hits.
  *
- * <p>The opponent is whoever traded the most hits with you. Plain Java: entity ids in, numbers out.
+ * <p>Plain Java: entity ids in, numbers out.
  */
 public final class DuelStats {
     /** A duel nobody has struck in this long is over. */
@@ -35,18 +37,16 @@ public final class DuelStats {
 
     /** One counted hit, and whether it has been called a crit or a sweep yet. */
     private static final class Blow {
-        final int attacker;
         final long at;
         boolean crit;
         boolean sweep;
 
-        Blow(int attacker, long at) {
-            this.attacker = attacker;
+        Blow(long at) {
             this.at = at;
         }
     }
 
-    /** One side's numbers. */
+    /** The player's numbers. */
     public static final class Side {
         private int swings;
         private int hits;
@@ -83,8 +83,7 @@ public final class DuelStats {
 
         /**
          * Hits landed of swings made, 0–100, or -1 when fewer swings were seen than hits landed: then
-         * this client did not see all of them, and a share of what it did see would be made up —
-         * which is how an opponent once always came out at 100%.
+         * not all of them were seen, and a share of what was would be made up.
          */
         public int accuracy() {
             if (swings < hits) {
@@ -109,13 +108,13 @@ public final class DuelStats {
     }
 
     /** What the duel came to: from its first hit to its last, both as wall-clock times. */
-    public record Summary(Side you, Side them, int opponentId, long startedAt, long endedAt, Result result) {
+    public record Summary(Side you, int opponentId, long startedAt, long endedAt, Result result) {
         public long millis() {
             return Math.max(0, endedAt - startedAt);
         }
 
         Summary withResult(Result decided) {
-            return new Summary(you, them, opponentId, startedAt, endedAt, decided);
+            return new Summary(you, opponentId, startedAt, endedAt, decided);
         }
     }
 
@@ -123,12 +122,13 @@ public final class DuelStats {
     private int self;
     private final long armedAt;
     private final Side you = new Side();
-    private final Map<Integer, Side> others = new HashMap<>();
-    /** Hits traded with each other player, both ways: who the opponent was. */
-    private final Map<Integer, Integer> exchanged = new HashMap<>();
-    /** The last hit on each victim, for its crit, and by each attacker, for its sweep. */
+    /** The player's hits on each other player: who the duel was against. */
+    private final Map<Integer, Integer> hitsOn = new HashMap<>();
+    /** The player's last hit on each victim, for its crit, and the last of all, for its sweep. */
     private final Map<Integer, Blow> lastBlowOn = new HashMap<>();
-    private final Map<Integer, Blow> lastBlowBy = new HashMap<>();
+    private Blow lastBlow;
+    /** Whoever last hit the player: the opponent, if the player never landed a hit. */
+    private int lastAttacker = -1;
     private long firstHitAt;
     private long lastCombatAt;
     /** How it ended, once it has. */
@@ -151,74 +151,73 @@ public final class DuelStats {
         self = newSelf;
         you.swings = 0;
         you.pots = 0;
-        others.clear();
-    }
-
-    private Side side(int entityId) {
-        return entityId == self ? you : others.computeIfAbsent(entityId, id -> new Side());
     }
 
     public boolean fought() {
         return firstHitAt != 0;
     }
 
-    public void swing(int entityId) {
+    /** The player swung a weapon. */
+    public void swing() {
         if (decided == null) {
-            side(entityId).swings++;
+            you.swings++;
         }
     }
 
-    /** A splash Instant Health II thrown by {@code thrower}, this player or anybody else. */
-    public void pot(int thrower) {
+    /** The player threw a splash Instant Health II. */
+    public void pot() {
         if (decided == null) {
-            side(thrower).pots++;
+            you.pots++;
         }
     }
 
-    /** A melee hit that did damage; only hits between this player and somebody else count. */
+    /**
+     * A melee hit that did damage. The player's own is counted; one they took ends their combo and
+     * keeps the duel going; one between two others is nothing to do with it.
+     */
     public void hit(int attacker, int victim, long now) {
         if (decided != null || attacker == victim || (attacker != self && victim != self)) {
             return;
         }
-        Side hitter = side(attacker);
-        Side hurt = side(victim);
-        hitter.hits++;
-        hitter.combo++;
-        hitter.bestCombo = Math.max(hitter.bestCombo, hitter.combo);
-        hurt.combo = 0;
-        int other = attacker == self ? victim : attacker;
-        exchanged.merge(other, 1, Integer::sum);
-        Blow blow = new Blow(attacker, now);
-        lastBlowOn.put(victim, blow);
-        lastBlowBy.put(attacker, blow);
+        if (attacker == self) {
+            you.hits++;
+            you.combo++;
+            you.bestCombo = Math.max(you.bestCombo, you.combo);
+            hitsOn.merge(victim, 1, Integer::sum);
+            lastBlow = new Blow(now);
+            lastBlowOn.put(victim, lastBlow);
+        } else {
+            you.combo = 0;
+            lastAttacker = attacker;
+        }
         if (firstHitAt == 0) {
             firstHitAt = now;
         }
         lastCombatAt = now;
     }
 
-    /** The crit animation on {@code victim}: the hit they just took was a crit. */
+    /** The crit animation on {@code victim}: the hit the player just landed on them was a crit. */
     public void crit(int victim, long now) {
         Blow blow = lastBlowOn.get(victim);
         if (decided == null && blow != null && !blow.crit && now - blow.at <= LINK_MILLIS) {
             blow.crit = true;
-            side(blow.attacker).crits++;
+            you.crits++;
         }
     }
 
-    /** The sweep sound where {@code attacker} stands: the hit they just made was a sweep. */
-    public void sweep(int attacker, long now) {
-        Blow blow = lastBlowBy.get(attacker);
+    /** The sweep sound where the player stands: the hit they just made was a sweep. */
+    public void sweep(long now) {
+        Blow blow = lastBlow;
         if (decided == null && blow != null && !blow.sweep && now - blow.at <= LINK_MILLIS) {
             blow.sweep = true;
-            side(attacker).sweeps++;
+            you.sweeps++;
         }
     }
 
-    /** Somebody died: the duel is decided if it was this player or the opponent. */
-    public void died(int entityId, long now) {
-        if (decided == null && fought() && (entityId == self || entityId == opponent())) {
-            decided = entityId == self ? Result.LOST : Result.WON;
+    /** The player died: the duel is lost. */
+    public void died(long now) {
+        if (decided == null && fought()) {
+            decided = Result.LOST;
             lastCombatAt = now;
         }
     }
@@ -234,17 +233,17 @@ public final class DuelStats {
         }
     }
 
-    /** Whoever traded the most hits with this player, or -1 before anyone has. */
+    /** Whoever the player hit most, else whoever last hit them; -1 before either. */
     public int opponent() {
         int best = -1;
         int most = 0;
-        for (Map.Entry<Integer, Integer> entry : exchanged.entrySet()) {
+        for (Map.Entry<Integer, Integer> entry : hitsOn.entrySet()) {
             if (entry.getValue() > most) {
                 most = entry.getValue();
                 best = entry.getKey();
             }
         }
-        return best;
+        return best == -1 ? lastAttacker : best;
     }
 
     public boolean decided() {
@@ -263,10 +262,9 @@ public final class DuelStats {
 
     public Summary summary() {
         int opponent = opponent();
-        Side them = opponent == -1 ? new Side() : others.getOrDefault(opponent, new Side());
         Result result = decided == null ? Result.UNKNOWN : decided;
         return fought()
-                ? new Summary(you, them, opponent, firstHitAt, Math.max(firstHitAt, lastCombatAt), result)
-                : new Summary(you, them, opponent, armedAt, armedAt, result);
+                ? new Summary(you, opponent, firstHitAt, Math.max(firstHitAt, lastCombatAt), result)
+                : new Summary(you, opponent, armedAt, armedAt, result);
     }
 }

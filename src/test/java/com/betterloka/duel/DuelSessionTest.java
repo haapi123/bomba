@@ -31,15 +31,13 @@ class DuelSessionTest {
     private void fight(long from) {
         DuelStats duel = session.duel();
         for (int i = 0; i < 6; i++) {
-            duel.swing(ON_DUEL);
+            duel.swing();
         }
-        duel.swing(OPPONENT);
-        duel.swing(OPPONENT);
         duel.hit(ON_DUEL, OPPONENT, from);
         duel.crit(OPPONENT, from + 10);
         duel.hit(OPPONENT, ON_DUEL, from + 600);
         duel.hit(ON_DUEL, OPPONENT, from + 1200);
-        duel.sweep(ON_DUEL, from + 1210);
+        duel.sweep(from + 1210);
         duel.hit(ON_DUEL, OPPONENT, from + 1800);
     }
 
@@ -65,8 +63,6 @@ class DuelSessionTest {
         assertEquals(3, summary.you().hits());
         assertEquals(1, summary.you().crits());
         assertEquals(1, summary.you().sweeps());
-        assertEquals(2, summary.them().swings());
-        assertEquals(1, summary.them().hits());
         assertNull(session.tick(AFTER, false, 30_000));
     }
 
@@ -98,11 +94,11 @@ class DuelSessionTest {
     @Test
     void swingsOnTheLobbyBeforeTheMoveDoNotCount() {
         session.arm(ON_LOBBY, 0);
-        session.duel().swing(ON_LOBBY);
-        session.duel().swing(ON_LOBBY);
+        session.duel().swing();
+        session.duel().swing();
         session.moved(null, 100);
         session.moved(ON_DUEL, 1000);
-        session.duel().swing(ON_DUEL);
+        session.duel().swing();
         session.duel().hit(ON_DUEL, OPPONENT, 2000);
         session.duel().hit(ON_LOBBY, OPPONENT, 2100);
         assertEquals(1, session.duel().summary().you().swings());
