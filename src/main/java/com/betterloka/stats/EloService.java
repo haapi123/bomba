@@ -124,6 +124,13 @@ public final class EloService {
         return entry != null ? entry : current.byAlias().get(key);
     }
 
+    /** The highest-rated players, best first. */
+    public List<Entry> top(int count) {
+        return board.byUuid().values().stream()
+                .sorted(java.util.Comparator.comparingDouble((Entry entry) -> -entry.elo()).thenComparing(Entry::name))
+                .limit(count).toList();
+    }
+
     /** Puts a parsed leaderboard in place, for tests. */
     void useForTest(Board parsed) {
         board = parsed;

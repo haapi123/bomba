@@ -137,6 +137,7 @@ public final class DuelTracker {
         if (client.player == null) {
             return;
         }
+        DuelBind.found(config);
         long now = System.currentTimeMillis();
         if (config.duelStats()) {
             // A new match: whatever came before it is said now, before its names are forgotten.

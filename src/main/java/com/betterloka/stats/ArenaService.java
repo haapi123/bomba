@@ -184,6 +184,20 @@ public final class ArenaService {
         });
     }
 
+    /**
+     * The top of a ladder as it stands now, first place first: the order Loka itself puts it in.
+     * Completes with {@code null} when the ladder cannot be read.
+     */
+    public CompletableFuture<List<ArenaEntry>> top(Ladder ladder, int count) {
+        return loadCurrent().thenApply(ignored -> {
+            List<ArenaEntry> rows;
+            synchronized (current) {
+                rows = current.get(ladder);
+            }
+            return rows == null ? null : List.copyOf(rows.subList(0, Math.min(count, rows.size())));
+        });
+    }
+
     /** The best rank the player ever reached on each ladder, and when. Builds the index if needed. */
     public CompletableFuture<List<Standing>> best(String name, UUID uuid) {
         return loadHistory().thenApply(index -> {

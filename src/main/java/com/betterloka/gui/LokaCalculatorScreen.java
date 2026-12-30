@@ -502,7 +502,7 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
                 y += 16;
             }
             boolean hover = mouseX >= x && mouseX < x + chip && mouseY >= y && mouseY < y + 13;
-            GuiTheme.chip(context, x, y, chip, 13, hover ? GuiTheme.ACCENT : 0xFF5A5A6E);
+            GuiTheme.chip(context, x, y, chip, 13, hover ? GuiTheme.ACCENT : Theme.navy(0xFF5A5A6E));
             context.text(this.font, name, x + 5, y + 3, hover ? GuiTheme.ACCENT : GuiTheme.TEXT);
             hits.add(new Hit(x, y, chip, 13, () -> {
                 query = name;
@@ -866,7 +866,7 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         int chipWidth = this.font.width(label) + 10;
         boolean hover = active && mouseX >= x && mouseX < x + chipWidth && mouseY >= y && mouseY < y + 13
                 && mouseY >= scroll.viewportTop() && mouseY < scroll.viewportBottom();
-        int shown = !active ? 0xFF4A4A5A : hover ? color : (color & 0x00FFFFFF) | 0xA0000000;
+        int shown = !active ? Theme.navy(0xFF4A4A5A) : hover ? color : (color & 0x00FFFFFF) | 0xA0000000;
         GuiTheme.chip(context, x, y, chipWidth, 13, shown);
         context.text(this.font, label, x + 5, y + 3, !active ? 0xFF6A6A78 : hover ? color : GuiTheme.TEXT);
         if (active) {

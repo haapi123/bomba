@@ -416,8 +416,13 @@ public final class LokaApi {
      * deliberately background work.
      */
     public BattlePage fetchBattlePage(int page) throws ApiException {
+        return fetchBattlePage(page, true);
+    }
+
+    /** @param background false when somebody is waiting for this very page */
+    public BattlePage fetchBattlePage(int page, boolean background) throws ApiException {
         JsonObject json = getObject(BASE_URL + "/battlezones?size=" + PAGE_SIZE
-                + "&page=" + page + "&sort=timeEnded,desc", true);
+                + "&page=" + page + "&sort=timeEnded,desc", background);
         List<BattleZone> battles = new ArrayList<>();
         for (JsonElement element : embeddedArray(json, "battlezones")) {
             if (!element.isJsonObject()) {

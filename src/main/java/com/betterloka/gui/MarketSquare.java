@@ -103,8 +103,8 @@ final class MarketSquare {
         }
         context.disableScissor();
         // Darker towards the back, which is all the depth a paved floor needs.
-        context.fillGradient(left, top, left + width, top + height, 0xB0101018, 0x30101018);
-        FilterMenu.outline(context, left - 1, top - 1, width + 2, height + 2, 0xFF2C2C38);
+        context.fillGradient(left, top, left + width, top + height, Theme.navy(0xB0101018), Theme.navy(0x30101018));
+        FilterMenu.outline(context, left - 1, top - 1, width + 2, height + 2, Theme.navy(0xFF2C2C38));
     }
 
     private void drawStall(GuiGraphicsExtractor context, Font font, MarketCategory category,

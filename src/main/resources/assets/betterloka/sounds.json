@@ -1,0 +1,10 @@
+{
+  "duel.default": {
+    "subtitle": "betterloka.duelbind.subtitle",
+    "sounds": ["betterloka:duel/default"]
+  },
+  "duel.faceit": {
+    "subtitle": "betterloka.duelbind.subtitle",
+    "sounds": ["betterloka:duel/faceit"]
+  }
+}

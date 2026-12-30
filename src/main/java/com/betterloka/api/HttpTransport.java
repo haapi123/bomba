@@ -287,7 +287,7 @@ public final class HttpTransport implements AutoCloseable {
      */
     public String getCompressed(String url, boolean background) throws ApiException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .header("Accept", "application/json")
+                .header("Accept", "application/json, text/html;q=0.9")
                 .header("Accept-Encoding", "gzip")
                 .header("User-Agent", "BetterLoka/" + BetterLoka.VERSION + " (Minecraft mod)")
                 .timeout(Duration.ofSeconds(30))

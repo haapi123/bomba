@@ -20,6 +20,7 @@ into: a question you ask **Loka Assistant** goes, with your name, to the assista
 
 | Module | Status |
 | --- | --- |
+| **Leaderboard** | Working (Elo opens in the browser, below) |
 | **Player Finder** | Working |
 | **Translator** | Working |
 | **Loka Market** | Working |
@@ -33,11 +34,12 @@ into: a question you ask **Loka Assistant** goes, with your name, to the assista
 Each module is a tile with its icon and a line on what it does; **Join our Discord**, under them,
 opens the official BetterLoka Discord, [discord.gg/3Wwbq8mrKR](https://discord.gg/3Wwbq8mrKR). It goes
 through the game's own "open this link?" screen first, which shows the address and also offers to copy
-it instead.
+it instead. **Colours**, beside it, opens the mod's colours (below), and the Leaderboard has a gold
+banner of its own across the top.
 
 ### The look
 
-Every module opens in a window of the same kind: a navy panel over the game, with the logo, the
+Every module opens in a window of the same kind: by default a navy panel over the game, with the logo, the
 module's name and what it is for along its header, and **×** in the corner (Esc works too) — there is
 no Back button to find any more. Inside, the game's own buttons and text boxes are drawn in the same
 style rather than the game's stone: navy, lighter under the pointer, a gold edge on the box being typed
@@ -48,6 +50,40 @@ The window is as big as the module needs and shrinks to fit a small screen, so e
 GUI scale 2 at 1080p down to GUI scale 3 at 720p. The duel screen keeps its own layout, in the
 same colours.
 
+
+### Colours
+
+![Colours](docs/colours.png)
+
+**Colours**, at the bottom of the menu, changes the whole mod at once: nine ready-made palettes, or
+your own background, accent and text colour from a picker or a `#RRGGBB` code, and how see-through the
+windows are. Everything drawn in the mod's navy and gold is worked out from those three, so cards,
+edges, buttons and the boxes over the world all follow, and the screen changes as you drag, so it is its
+own preview. The picker only goes as light or dark as can still be read. Colours that mean something —
+green for a win, a rank, a K/D's band — stay as they are. **Reset to default** brings back the original.
+
+## Leaderboard
+
+![Leaderboard](docs/leaderboard.png)
+
+The top 20 of Loka at one thing at a time: the first three on a podium in their own skins in 3D, the
+rest listed beside it, your own line lit up. A click on a player opens them in the Player Finder.
+Nothing is read until a board is opened, and one still being read shows how far it has got.
+
+| Board | What it counts | Where from |
+| --- | --- | --- |
+| **Ranked Potion** | The potion 1v1 ladder in Loka's own order: wins–losses and rank | `webapi.lokamc.com`, which Loka's own leaderboard page reads |
+| **Kills** | Kills in Conquest fights this calendar month (New York time), without RIVI | Loka's battle archive |
+| **Charges** | Charges taken this month | EldritchBot's fight pages, each read once and kept |
+| **Elo** | Opens the leaderboard in your browser | — |
+| **RIVI kills** | Kills in RIVI fights, all time or this month | Loka's battle archive |
+
+The month's kills are in within a minute; RIVI of all time needs the whole archive, some five hundred
+pages, which takes several minutes the first time and is then kept, so later only new fights are read.
+
+**Elo is not listed in the mod.** The `robots.txt` of loka-elo.pages.dev says its data files are not for
+game mods and to ask the owner first, so the board only links to the page. With the owner's word,
+`Leaderboards.ELO_PERMITTED` is the one thing to change.
 
 ## Player Finder
 
@@ -158,6 +194,10 @@ names and rating — which is exactly what its own page loads, and that file is 
 a megabyte compressed, fetched once per version (the site regenerates it about daily), kept on disk
 (`elo.json`) and checked for a newer one every half hour. The site's `/api/` is behind a challenge
 and disallowed to robots, and is never touched; players the site hides are hidden here too.
+
+> **To be settled with the site's owner:** its `robots.txt` now also rules out game mods, the data files
+> included, unless the owner agrees. The Player Finder has read them since 0.41, before anybody here
+> noticed. The mod's own test runs no longer do.
 
 Because the whole leaderboard is on disk, a lookup is instant and costs nothing — and it needs no
 request per player.
@@ -613,13 +653,22 @@ are **not in the mod at all**:
 | Clear lava | Named by the staff; Rule 2.2 |
 | `/tl` on a key, joining a duel by itself | A macro: the mod sends no command or chat, ever |
 | Scanning shulkers | Only the item under your cursor may be looked into |
-| The opponent's duel statistics: the VS screen, their accuracy, crits, pots and ping, the shared duel database, ranked 1v1 of other players | Named by the staff: your own only |
+| The opponent's duel statistics: the VS screen, their accuracy, crits, pots and ping, the shared duel database, ranked 1v1 of other players in the Player Finder | Named by the staff: your own only |
 | K/D, Elo and ping over other players' heads; whether a player is online or in a fight; who is warping in to a fight | Tracking other players' state or status |
 | Timers that start themselves | Nothing acts for the player |
 
 The Player Finder, Market, Translator, Town Logger, fights on the map, Calculator, Assistant and
 shrine loot statistics read public web pages, your own chat or your own inventory. They are neither
 allowed nor forbidden by name in the list, so they rest on the staff's approval of this mod.
+
+New in 0.67 and **to be put to the staff before it is used on the server**:
+
+- **Leaderboard, Ranked Potion** — shows other players' ranked wins and losses, from Loka's public
+  leaderboard page. The staff named "reading the other player's duel stats" as not allowed; whether the
+  public top 20 counts as that is theirs to say.
+- **Slot Lock** — the list allows locking hotbar slots against dropping. Locking the rest of the
+  inventory, single items, and moves into chests and shulkers goes further than that.
+- **Duels Bind**, the other leaderboards and the colours are not on the list either way.
 
 ## Installing
 
@@ -672,7 +721,7 @@ Several things are done deliberately in the HTTP layer, all measured against the
 ![Loka Helper](docs/helper.png)
 
 Loka Helper is a window of its own, in BetterLoka's navy and gold: its sections down the left —
-**Waypoints**, **HUD & View** and **Duels** — and on each one every
+**Waypoints**, **HUD & View**, **Duels** and **Slot Lock** — and on each one every
 setting on a card that says what it does, with a switch that slides, arrows for a number and a box
 for a key. Cards with more to say have a **?** beside their name. On a small screen the sidebar
 shrinks to its icons and the cards scroll with the mouse wheel; **↑** and **↓** move between the
@@ -704,7 +753,24 @@ sections, and the window remembers the one you left it on.
   wheel, a Nether portal, crossed swords, a compass — and the name shows on the marker nearest the
   crosshair. The same places are pinned on **Loka Map**.
 
-- **Duels** — one switch, **Stats in chat** (on): **your own** statistics after a duel. Your
+- **Slot Lock** — keeps what you lock from being dropped or put away by mistake.
+
+  ![Slot Lock](docs/slot-lock.png)
+
+  - **K** (rebindable) locks the item in your hand, or the one under the pointer in an open inventory;
+    again unlocks it. A **locked item** has a blue padlock and may move about your own inventory but not
+    leave it. It is known by its kind, name, enchantments and potion, so wear does not unlock it, and
+    two identical items are locked together.
+  - The page shows your inventory; click or drag over slots to lock **the slots themselves** (gold
+    padlock). Things can be put in, and more of the same added, but nothing comes out: Q, shift-click,
+    number keys, clicks outside the window, chests, shulker boxes, item frames.
+  - It only ever leaves *your own* click or key press unsent; it never moves an item or sends anything.
+    The offhand key (F) still swaps, and dying still drops everything.
+- **Duels Bind** (on the **Duels** page, on) — a short sound when Loka says `Match Ready!`: **Default** or
+  **Faceit Song**, with its own volume and a button to hear it. Only you hear it, and it joins nothing.
+  Another sound is an `.ogg` in `assets/betterloka/sounds/duel`, a line in `sounds.json` and one in
+  `DuelBind.Sound`.
+- **Duels** — **Stats in chat** (on): **your own** statistics after a duel. Your
   opponent's are not read, counted, shown or sent anywhere; the mod keeps only who they were. Joining
   a duel is always your own click on Loka's `Match Ready! [Click to join]`: the mod never sends `/join`.
   - **The summary**: when the duel ends, one line in chat — `Duel vs Knucior · 0:42 · Won` and

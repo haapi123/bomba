@@ -48,8 +48,6 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
     private static final int LINE = 10;
     private static final int PAD = 6;
     private static final int ROW = 22;
-    private static final int OFF = 0xFF34435F;
-    private static final int DISABLED = 0xFF1E2738;
     private static final int PICKER_COLUMNS = 7;
     private static final int PICKER_CELL = 20;
 
@@ -595,7 +593,7 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
             boolean on = i == picked;
             boolean hover = enabled[i] && !on && mouseX >= segmentX && mouseX < segmentX + segmentWidth
                     && mouseY >= y && mouseY < y + height;
-            int border = on ? GuiTheme.ACCENT : !enabled[i] ? DISABLED : hover ? 0xFF6A6A7A : OFF;
+            int border = on ? GuiTheme.ACCENT : !enabled[i] ? Theme.navy(0xFF1E2738) : hover ? 0xFF6A6A7A : Theme.navy(0xFF34435F);
             GuiTheme.chip(context, segmentX, y, segmentWidth, height, border);
             String text = this.font.plainSubstrByWidth(labels[i].getString(), segmentWidth - 4);
             int color = on ? GuiTheme.TEXT : !enabled[i] ? 0xFF55555F : hover ? GuiTheme.TEXT : GuiTheme.MUTED;
@@ -612,7 +610,7 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
         int height = 18;
         int arrow = 14;
         boolean overMiddle = mouseX >= x + arrow && mouseX < x + width - arrow && mouseY >= y && mouseY < y + height;
-        GuiTheme.chip(context, x, y, width, height, pickerOpen || overMiddle ? GuiTheme.ACCENT : OFF);
+        GuiTheme.chip(context, x, y, width, height, pickerOpen || overMiddle ? GuiTheme.ACCENT : Theme.navy(0xFF34435F));
         for (int side = 0; side < 2; side++) {
             int arrowX = side == 0 ? x : x + width - arrow;
             boolean hover = mouseX >= arrowX && mouseX < arrowX + arrow && mouseY >= y && mouseY < y + height;
@@ -637,7 +635,7 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
         int x = left();
         int y = potionY() + 20;
         context.fill(x - 1, y - 1, x + width + 1, y + height + 1, GuiTheme.ACCENT);
-        context.fill(x, y, x + width, y + height, 0xF0121218);
+        context.fill(x, y, x + width, y + height, Theme.navy(0xF0121218));
         Effect hovered = null;
         for (int i = 0; i < all.length; i++) {
             int cellX = x + PAD + (i % PICKER_COLUMNS) * PICKER_CELL;
@@ -732,7 +730,7 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
 
     private int heading(GuiGraphicsExtractor context, Component text, int x, int y, int width) {
         context.text(this.font, text, x, y, GuiTheme.ACCENT);
-        context.fill(x, y + 10, x + width, y + 11, 0xFF33333F);
+        context.fill(x, y + 10, x + width, y + 11, Theme.navy(0xFF33333F));
         return y + 14;
     }
 
@@ -750,7 +748,7 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
             int height = 24;
             boolean on = suggestion == picked;
             boolean hover = !on && mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
-            GuiTheme.chip(context, x, y, width, height, on ? GuiTheme.ACCENT : hover ? 0xFF6A6A7A : OFF);
+            GuiTheme.chip(context, x, y, width, height, on ? GuiTheme.ACCENT : hover ? 0xFF6A6A7A : Theme.navy(0xFF34435F));
             Component potions = Component.translatable("betterloka.brewer.potions_n", num(suggestion.potions()));
             long difference = suggestion.difference();
             String off = difference == 0 ? Component.translatable("betterloka.brewer.exact").getString()
@@ -834,7 +832,7 @@ public class BrewerCalculatorScreen extends Screen implements LokaStyled {
         int copyWidth = this.font.width(copy) + 8;
         int copyX = x + width - copyWidth;
         boolean hover = mouseX >= copyX && mouseX < copyX + copyWidth && mouseY >= headingY - 2 && mouseY < headingY + 10;
-        GuiTheme.chip(context, copyX, headingY - 2, copyWidth, 11, copied ? GuiTheme.GOOD : hover ? GuiTheme.TEXT : OFF);
+        GuiTheme.chip(context, copyX, headingY - 2, copyWidth, 11, copied ? GuiTheme.GOOD : hover ? GuiTheme.TEXT : Theme.navy(0xFF34435F));
         context.text(this.font, copy, copyX + 4, headingY, copied ? GuiTheme.GOOD : GuiTheme.TEXT);
         listHits.add(new Hit(copyX, headingY - 2, copyWidth, 11, this::copyList));
 

@@ -532,7 +532,7 @@ public class LokaMarketScreen extends Screen implements LokaStyled {
         int y = barY() + BAR_HEIGHT + 1;
         int panelWidth = queryField.getWidth();
         int height = suggestions.size() * rowHeight + 2;
-        context.fill(left, y, left + panelWidth, y + height, 0xFF121218);
+        context.fill(left, y, left + panelWidth, y + height, Theme.navy(0xFF121218));
         GuiTheme.panel(context, left, y, panelWidth, height);
         for (int i = 0; i < suggestions.size(); i++) {
             int rowY = y + 1 + i * rowHeight;

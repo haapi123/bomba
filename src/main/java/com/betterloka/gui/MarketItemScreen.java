@@ -194,7 +194,7 @@ public class MarketItemScreen extends Screen implements LokaStyled {
         int standTop = top();
         int standBottom = bottom();
         int color = listing.category().color();
-        MapStyle.card(context, left, standTop, STAND_WIDTH, standBottom - standTop, 0xFF2C2C38);
+        MapStyle.card(context, left, standTop, STAND_WIDTH, standBottom - standTop, Theme.navy(0xFF2C2C38));
 
         int size = 16 * ITEM_SCALE;
         int centreX = left + STAND_WIDTH / 2;
@@ -276,7 +276,7 @@ public class MarketItemScreen extends Screen implements LokaStyled {
         int y = scroll.contentTop();
 
         List<Detail> details = details();
-        MapStyle.card(context, x, y, width, details.size() * LINE + 10, 0xFF2C2C38);
+        MapStyle.card(context, x, y, width, details.size() * LINE + 10, Theme.navy(0xFF2C2C38));
         int labelWidth = 0;
         for (Detail detail : details) {
             labelWidth = Math.max(labelWidth, this.font.width(detail.label()));
@@ -320,7 +320,7 @@ public class MarketItemScreen extends Screen implements LokaStyled {
 
     private int section(GuiGraphicsExtractor context, int x, int y, int width, Component title) {
         context.text(this.font, title.copy().withStyle(ChatFormatting.BOLD), x, y, GuiTheme.TEXT);
-        context.fill(x, y + 10, x + width, y + 11, 0xFF33333F);
+        context.fill(x, y + 10, x + width, y + 11, Theme.navy(0xFF33333F));
         return y + 15;
     }
 

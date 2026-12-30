@@ -32,7 +32,9 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
     private static final int GAP = 5;
     private static final int FOOTER = 20;
 
-    /** A module: what opens it, its icon, and the colour its tile is touched with. */
+    private static final int BANNER = 34;
+
+    /** A module: what opens it, its icon, and the colour its tile is touched with; 0 for the theme's accent. */
     private record Module(String key, String id, Item icon, int accent, Function<Screen, Screen> open) {
     }
 
@@ -43,7 +45,7 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
             new Module("betterloka.module.town_logger", "town_logger", Items.BELL, 0xFFE06C75, TownLoggerScreen::new),
             new Module("betterloka.module.loka_grinder", "loka_grinder", Items.CLOCK, 0xFFFFB454, LokaGrinderScreen::new),
             new Module("betterloka.module.loka_map", "loka_map", Items.FILLED_MAP, 0xFF6FB6FF, LokaMapScreen::new),
-            new Module("betterloka.module.loka_helper", "loka_helper", Items.COMPASS, HelperUi.GOLD, LokaHelperScreen::new),
+            new Module("betterloka.module.loka_helper", "loka_helper", Items.COMPASS, 0, LokaHelperScreen::new),
             new Module("betterloka.module.loka_calculator", "loka_calculator", Items.COMPARATOR, 0xFFB9A0FF, CalculatorTabs::open),
             new Module("betterloka.module.assistant", "assistant", Items.ENCHANTED_BOOK, 0xFFE58CFF, AssistantScreen::new));
 
@@ -64,18 +66,22 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
         int tileW = columns == 3 ? 156 : columns == 2 ? 156 : 200;
         // As tall as the screen allows, up to a tile with two lines of description.
         int chrome = LokaWindow.HEADER + 2 * LokaWindow.PAD + GAP + FOOTER + 12;
+        int banner = this.height < 230 ? 22 : this.height < 262 ? 28 : BANNER;
+        chrome += banner + GAP;
         int room = this.height - 12 - chrome - (rows - 1) * GAP;
         int tileH = Math.max(20, Math.min(44, room / rows));
-        window.content(columns * tileW + (columns - 1) * GAP, rows * tileH + (rows - 1) * GAP + GAP + FOOTER);
+        window.content(columns * tileW + (columns - 1) * GAP, banner + GAP + rows * tileH + (rows - 1) * GAP + GAP + FOOTER);
         window.layout(this.width, this.height);
         tileW = (window.innerWidth() - (columns - 1) * GAP) / columns;
 
+        addRenderableWidget(new LeaderboardBanner(window.left(), window.top(), window.innerWidth(), banner,
+                () -> this.minecraft.gui.setScreen(new LeaderboardScreen(this))));
         for (int i = 0; i < MODULES.size(); i++) {
             Module module = MODULES.get(i);
             int col = i % columns;
             int row = i / columns;
             int x = window.left() + col * (tileW + GAP);
-            int y = window.top() + row * (tileH + GAP);
+            int y = window.top() + banner + GAP + row * (tileH + GAP);
             addRenderableWidget(new Tile(module, x, y, tileW, tileH,
                     () -> this.minecraft.gui.setScreen(module.open().apply(this))));
         }
@@ -84,6 +90,10 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
         Component join = Component.translatable("betterloka.menu.discord.join");
         int discordW = Math.min(window.innerWidth() / 2, this.font.width(join) + 34);
         addRenderableWidget(new DiscordPill(this, window.left(), footerY, discordW, FOOTER, join));
+        Component colours = Component.translatable("betterloka.menu.colours");
+        int coloursW = Math.min(window.innerWidth() / 3, this.font.width(colours) + 34);
+        addRenderableWidget(new ColoursPill(window.left() + discordW + GAP, footerY, coloursW, FOOTER, colours,
+                () -> this.minecraft.gui.setScreen(new ThemeScreen(this))));
     }
 
     @Override
@@ -138,7 +148,7 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
             int y = getY() - Math.round(hover);
             int w = getWidth();
             int h = getHeight();
-            int accent = module.accent();
+            int accent = module.accent() == 0 ? HelperUi.GOLD : module.accent();
             if (hover > 0.01f) {
                 HelperUi.round(context, x, getY() + 2, w, h, 5, HelperUi.alpha(0x000000, Math.round(70 * hover)));
             }
@@ -166,12 +176,95 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
                     : Component.literal(font.plainSubstrByWidth(name.getString(), textW)).withStyle(ChatFormatting.BOLD)
                     .getVisualOrderText(), textX, ny, HelperUi.mix(HelperUi.TEXT, 0xFFFFFFFF, hover), false);
             for (int i = 0; i < shown; i++) {
-                context.text(font, lines.get(i), textX, ny + 11 + i * 10, HelperUi.mix(HelperUi.MUTED, 0xFFB4BED2, hover),
+                context.text(font, lines.get(i), textX, ny + 11 + i * 10, HelperUi.mix(HelperUi.MUTED, Theme.ink(0xFFB4BED2), hover),
                         false);
             }
             if (lines.size() > shown && isHovered()) {
                 context.setTooltipForNextFrame(font, desc, mouseX, mouseY);
             }
+        }
+    }
+
+    /** The way to the leaderboards: across the whole top, in gold, with a light running over it. */
+    private static final class LeaderboardBanner extends Button {
+        private float hover;
+        private long lastFrame;
+
+        LeaderboardBanner(int x, int y, int width, int height, Runnable open) {
+            super(x, y, width, height, Component.translatable("betterloka.leaderboard.title"), button -> open.run(),
+                    DEFAULT_NARRATION);
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+            long now = System.nanoTime();
+            float dt = lastFrame == 0 ? 1f : Math.min(0.1f, (now - lastFrame) / 1_000_000_000f);
+            lastFrame = now;
+            hover += ((isHoveredOrFocused() ? 1f : 0f) - hover) * (1 - (float) Math.exp(-16 * dt));
+            Font font = Minecraft.getInstance().font;
+            int x = getX();
+            int y = getY() - Math.round(hover);
+            int w = getWidth();
+            int h = getHeight();
+            int gold = HelperUi.GOLD;
+            float breath = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 700.0);
+            HelperUi.round(context, x - 1, getY() - 1, w + 2, h + 3, 6, HelperUi.alpha(gold, Math.round(0x20 + 0x18 * breath + 0x20 * hover)));
+            HelperUi.framed(context, x, y, w, h, 5, HelperUi.mix(HelperUi.CARD, gold, 0.16f + 0.06f * hover),
+                    HelperUi.mix(gold, HelperUi.GOLD_LIGHT, hover));
+            context.fillGradient(x + 2, y + 1, x + w - 2, y + h / 2, HelperUi.alpha(gold, 0x30), HelperUi.alpha(gold, 0x00));
+
+            // A light passing across every few seconds.
+            context.enableScissor(x + 2, y + 1, x + w - 2, y + h - 1);
+            int sweep = x - 40 + (int) ((System.currentTimeMillis() % 4200) / 4200f * (w + 260));
+            for (int row = 0; row < h; row++) {
+                int sx = sweep + (h - row) / 2;
+                context.fill(sx, y + row, sx + 14, y + row + 1, 0x16FFFFFF);
+                context.fill(sx + 4, y + row, sx + 9, y + row + 1, 0x16FFFFFF);
+            }
+            context.disableScissor();
+
+            Trophy.draw(context, x + 11, y + (h - 16) / 2, gold);
+            Trophy.draw(context, x + w - 11 - 16, y + (h - 16) / 2, gold);
+            Component name = getMessage().copy().withStyle(ChatFormatting.BOLD);
+            String desc = font.plainSubstrByWidth(Component.translatable("betterloka.module.leaderboard.desc").getString(), w - 76);
+            boolean two = h >= 28;
+            context.centeredText(font, name, x + w / 2, two ? y + h / 2 - 10 : y + (h - 8) / 2,
+                    HelperUi.mix(HelperUi.GOLD_LIGHT, 0xFFFFFFFF, hover));
+            if (two) {
+                context.centeredText(font, desc, x + w / 2, y + h / 2 + 2, HelperUi.mix(HelperUi.MUTED, HelperUi.TEXT, 0.4f + 0.6f * hover));
+            }
+        }
+    }
+
+    /** The way to the mod's colours, with the three of them on it. */
+    private static final class ColoursPill extends Button {
+        private float hover;
+        private long lastFrame;
+
+        ColoursPill(int x, int y, int width, int height, Component label, Runnable open) {
+            super(x, y, width, height, label, button -> open.run(), DEFAULT_NARRATION);
+            setTooltip(Tooltip.create(Component.translatable("betterloka.menu.colours.tip")));
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+            long now = System.nanoTime();
+            float dt = lastFrame == 0 ? 1f : Math.min(0.1f, (now - lastFrame) / 1_000_000_000f);
+            lastFrame = now;
+            hover += ((isHoveredOrFocused() ? 1f : 0f) - hover) * (1 - (float) Math.exp(-16 * dt));
+            int x = getX();
+            int y = getY();
+            int w = getWidth();
+            int h = getHeight();
+            HelperUi.framed(context, x, y, w, h, h / 2, HelperUi.mix(HelperUi.CARD, HelperUi.CARD_HOVER, hover),
+                    HelperUi.mix(HelperUi.CARD_EDGE, HelperUi.GOLD, hover));
+            Theme.Palette palette = Theme.palette();
+            HelperUi.framed(context, x + 6, y + h / 2 - 4, 8, 8, 4, 0xFF000000 | palette.background(), HelperUi.CARD_EDGE_HOVER);
+            HelperUi.round(context, x + 11, y + h / 2 - 4, 8, 8, 4, 0xFF000000 | palette.text());
+            HelperUi.round(context, x + 16, y + h / 2 - 4, 8, 8, 4, 0xFF000000 | palette.accent());
+            Font font = Minecraft.getInstance().font;
+            context.text(font, font.plainSubstrByWidth(getMessage().getString(), w - 34), x + 28, y + (h - 8) / 2,
+                    HelperUi.mix(HelperUi.MUTED, HelperUi.TEXT, 0.5f + 0.5f * hover), false);
         }
     }
 

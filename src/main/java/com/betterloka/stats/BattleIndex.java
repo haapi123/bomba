@@ -44,18 +44,40 @@ public final class BattleIndex {
     private static final String RIVI_WORLD = "lilboi";
 
     /** How many pages one sweep pass fetches before yielding, so a session is never held hostage. */
-    private static final int PAGES_PER_PASS = 40;
+    private static final int PAGES_PER_PASS = 20;
+    /** The first passes are short, so this month's boards fill in as they are read. */
+    private static final int PAGES_PER_FIRST_PASS = 5;
+    /** While the archive is being read back, how often to look at its front for new battles. */
+    private static final long FORWARD_EVERY_MILLIS = 60 * 1000L;
 
     /**
      * How far the forward pass looks for battles fought since the last sweep.
      *
-     * <p>Two pages is forty battles, comfortably more than a day's worth, and it stops at the first
-     * one already held — so keeping an index current normally costs a single request.
+     * <p>It stops at the first battle already held, so keeping an index current normally costs a
+     * single request; the limit is for somebody back after months away. A pass that does not get as
+     * far as a held battle is thrown away whole, because what it skipped would never be looked for
+     * again.
      */
-    private static final int FORWARD_PAGES = 2;
+    private static final int FORWARD_PAGES = 120;
 
-    /** The archive is append-only; a rebuild from scratch is only needed if the format changes. */
-    private static final int FORMAT = 1;
+    /**
+     * The archive is append-only; a rebuild from scratch is only needed if the format changes. 2: the
+     * first format's forward pass kept only the newest battle of each sweep and lost the rest, and
+     * filed months by the player's own clock.
+     */
+    private static final int FORMAT = 2;
+
+    /** Loka's own time: conquest months turn over by it, the same for every player. */
+    public static final ZoneId ZONE = ZoneId.of("America/New_York");
+
+    /** How long after {@link #watched} somebody is taken to be looking still. */
+    private static final long WATCHED_MILLIS = 5000L;
+
+    /** How long to leave the archive after it could not be read, however often it is asked for. */
+    private static final long RETRY_MILLIS = 20 * 1000L;
+
+    /** How long a finished index is left alone before the archive is asked for newer battles. */
+    private static final long REFRESH_MILLIS = 5 * 60 * 1000L;
 
     /** One player's fights in one month, on one side of the Rivi/Conquest divide. */
     public record Bucket(int fights, int kills, int deaths) {
@@ -133,7 +155,7 @@ public final class BattleIndex {
 
     private static final Type STORE_TYPE = JsonStore.envelopeOf(StoredIndex.class);
 
-    private final LokaApi loka;
+    private final Archive archive;
     private final JsonStore<StoredIndex> disk;
 
     /** uuid -> month -> bucket, one map per format. Replaced wholesale, never mutated in place. */
@@ -149,6 +171,15 @@ public final class BattleIndex {
     private volatile int pagesRead;
     private volatile int pagesTotal;
 
+    /** When the archive was last read from, this session; 0 before the first time. */
+    private volatile long sweptAt;
+
+    private volatile long forwardAt;
+    private volatile long watchedAt;
+    private volatile boolean hurried;
+    private volatile boolean failed;
+    private volatile long failedAt;
+
     private final AtomicBoolean sweeping = new AtomicBoolean();
     /** Whether a build loop is running, as against one pass of it. */
     private final AtomicBoolean indexing = new AtomicBoolean();
@@ -163,7 +194,16 @@ public final class BattleIndex {
     private static final long FOREVER = Long.MAX_VALUE;
 
     public BattleIndex(LokaApi loka, Path file) {
-        this.loka = loka;
+        this(loka::fetchBattlePage, file);
+    }
+
+    /** Where the archive's pages come from: Loka, or a made-up archive in a test. */
+    interface Archive {
+        LokaApi.BattlePage page(int page, boolean background) throws ApiException;
+    }
+
+    BattleIndex(Archive archive, Path file) {
+        this.archive = archive;
         this.disk = new JsonStore<>(file, STORE_TYPE, FOREVER);
         restore();
     }
@@ -199,7 +239,11 @@ public final class BattleIndex {
      * player is actually waiting on.
      */
     public void startIndexing(java.util.concurrent.ExecutorService executor) {
-        if (progress().complete() || !indexing.compareAndSet(false, true)) {
+        if (failed && System.currentTimeMillis() - failedAt < RETRY_MILLIS) {
+            return;
+        }
+        boolean fresh = System.currentTimeMillis() - sweptAt < REFRESH_MILLIS;
+        if (progress().complete() && fresh || !indexing.compareAndSet(false, true)) {
             return;
         }
         executor.execute(() -> {
@@ -216,6 +260,66 @@ public final class BattleIndex {
                 indexing.set(false);
             }
         });
+    }
+
+    /** The conquest month going on now, by Loka's clock. */
+    public static LocalDate today() {
+        return LocalDate.now(ZONE);
+    }
+
+    /** One player's place in a ranking by kills. */
+    public record Top(UUID uuid, Bucket bucket) {
+    }
+
+    /**
+     * The players with the most kills, most first; a tie goes to whoever died less.
+     *
+     * @param onRivi whether to rank Rivina's fights or Conquest's
+     * @param month  a {@link #monthKey}, or {@code null} for every month there is
+     */
+    public List<Top> top(boolean onRivi, String month, int count) {
+        List<Top> all = new ArrayList<>();
+        (onRivi ? rivi : conquest).forEach((uuid, months) -> {
+            Bucket bucket = month == null ? total(months) : months.getOrDefault(month, Bucket.EMPTY);
+            if (bucket.kills() > 0) {
+                all.add(new Top(uuid, bucket));
+            }
+        });
+        all.sort(java.util.Comparator.comparingInt((Top top) -> -top.bucket().kills())
+                .thenComparingInt(top -> top.bucket().deaths())
+                .thenComparing(Top::uuid));
+        return List.copyOf(all.subList(0, Math.min(count, all.size())));
+    }
+
+    /** How much of this month has been read, in percent of the time it covers: the sweep goes back through it. */
+    public int monthPercent() {
+        if (coversMonth()) {
+            return 100;
+        }
+        long now = System.currentTimeMillis();
+        long start = monthStart();
+        return sweptAt == 0 || battlesIndexed == 0 ? 0
+                : (int) Math.max(0, Math.min(99, 100 * (now - Math.max(start, oldestEnded)) / Math.max(1, now - start)));
+    }
+
+    private static long monthStart() {
+        return today().withDayOfMonth(1).atStartOfDay(ZONE).toInstant().toEpochMilli();
+    }
+
+    /** Somebody is looking at a board made from this: until the month is in, it goes before other background work. */
+    public void watched() {
+        watchedAt = System.currentTimeMillis();
+    }
+
+    /** Whether the last thing asked of the archive could not be read. */
+    public boolean failed() {
+        return failed;
+    }
+
+    /** Whether every battle of this month so far has been read: the sweep goes back past its first day. */
+    public boolean coversMonth() {
+        long start = monthStart();
+        return sweptAt > 0 && (progress().complete() || battlesIndexed > 0 && oldestEnded < start);
     }
 
     /** The key a month's bucket is filed under, e.g. {@code 2026-09}. */
@@ -246,11 +350,20 @@ public final class BattleIndex {
             return false;
         }
         try {
+            // Somebody looking at this month's board waits for these pages; the rest is nobody's hurry.
+            hurried = System.currentTimeMillis() - watchedAt < WATCHED_MILLIS && !coversMonth();
             Pass pass = new Pass(copy(rivi), copy(conquest), newestEnded, oldestEnded);
 
             // Forward: battles fought since the last sweep sit at the front of the archive, and
             // stopping at the first one already held means an up-to-date index costs one page.
-            read(pass, 0, FORWARD_PAGES, true);
+            boolean lookForward = newestEnded > 0
+                    && (progress().complete() || System.currentTimeMillis() - forwardAt > FORWARD_EVERY_MILLIS);
+            if (lookForward && read(pass, 0, FORWARD_PAGES, true)) {
+                forwardAt = System.currentTimeMillis();
+            } else if (lookForward) {
+                // Never met a battle already held: keeping these would leave a gap behind them.
+                pass = new Pass(copy(rivi), copy(conquest), newestEnded, oldestEnded);
+            }
 
             // Backward: extend how far back the index reaches, resuming from the page after the
             // last one read. Counted in pages rather than in battles: a battle nobody turned up to
@@ -259,9 +372,12 @@ public final class BattleIndex {
             // re-reading pages it already had. Every battle a forward pass adds pushes the older
             // ones back a place, so the frontier shifts with them, and it resumes a page early
             // because an overlap costs one request where a gap loses battles for good.
-            int shift = pass.added / LokaApi.PAGE_SIZE;
+            int shift = pass.newer / LokaApi.PAGE_SIZE;
             int resumeFrom = Math.max(0, pagesRead + shift - 1);
-            read(pass, resumeFrom, PAGES_PER_PASS, false);
+            read(pass, resumeFrom, pagesRead < PAGES_PER_PASS ? PAGES_PER_FIRST_PASS : PAGES_PER_PASS, false);
+            if (pass.pagesRead > 0) {
+                sweptAt = System.currentTimeMillis();
+            }
 
             if (pass.added == 0 && pass.pagesRead == 0) {
                 return false;
@@ -288,6 +404,8 @@ public final class BattleIndex {
         private long newest;
         private long oldest;
         private int added;
+        /** Battles the forward pass went through that the index had not seen, counted or not. */
+        private int newer;
         /** Pages the backward pass got through, which is what the next sweep resumes from. */
         private int pagesRead;
         private int furthestPage = -1;
@@ -307,15 +425,22 @@ public final class BattleIndex {
      * @param stopAtKnown true for the forward pass, which is done the moment it meets a battle the
      *                    index already holds; the backward pass reads past those, since an overlap
      *                    is how it finds where its own frontier is
+     * @return whether it got to the end of what it was after: for the forward pass, a battle already held
      */
-    private void read(Pass pass, int firstPage, int pages, boolean stopAtKnown) {
+    private boolean read(Pass pass, int firstPage, int pages, boolean stopAtKnown) {
+        // The window as it was: the pass widens it as it goes, and a battle a page behind the first
+        // new one is not one already held.
+        long knownNewest = pass.newest;
         for (int page = firstPage; page < firstPage + pages; page++) {
             LokaApi.BattlePage fetched;
             try {
-                fetched = loka.fetchBattlePage(page);
+                fetched = archive.page(page, !hurried);
+                failed = false;
             } catch (ApiException e) {
                 BetterLoka.LOGGER.debug("Battle archive page {} failed", page, e);
-                return;
+                failedAt = System.currentTimeMillis();
+                failed = true;
+                return false;
             }
             if (fetched.totalElements() > 0) {
                 battlesTotal = fetched.totalElements();
@@ -328,28 +453,34 @@ public final class BattleIndex {
                 pass.furthestPage = Math.max(pass.furthestPage, page);
             }
             if (fetched.battles().isEmpty()) {
-                return;
+                return true;
             }
 
             for (BattleZone battle : fetched.battles()) {
                 long ended = battle.timeEnded();
                 // Newest-first and folded contiguously, so anything inside the window is held.
-                if (ended > 0 && ended <= pass.newest && ended >= pass.oldest) {
-                    if (stopAtKnown) {
-                        return;
+                if (stopAtKnown) {
+                    if (ended > 0 && ended <= knownNewest) {
+                        return true;
                     }
+                    pass.newer++;
+                } else if (ended > 0 && ended <= pass.newest && ended >= pass.oldest) {
                     continue;
                 }
                 if (fold(battle, pass.rivi, pass.conquest)) {
                     pass.added++;
+                }
+                // Read is read, even when nobody turned up to it.
+                if (ended > 0) {
                     pass.newest = Math.max(pass.newest, ended);
                     pass.oldest = Math.min(pass.oldest, ended);
                 }
             }
             if (fetched.totalPages() > 0 && page >= fetched.totalPages() - 1) {
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /**
@@ -366,7 +497,7 @@ public final class BattleIndex {
         if (ended <= 0) {
             return false;
         }
-        String month = monthKey(LocalDate.ofInstant(Instant.ofEpochMilli(ended), ZoneId.systemDefault()));
+        String month = monthKey(LocalDate.ofInstant(Instant.ofEpochMilli(ended), ZONE));
         Map<UUID, Map<String, Bucket>> target = isRivi(battle.territory()) ? riviOut : conquestOut;
 
         boolean any = false;

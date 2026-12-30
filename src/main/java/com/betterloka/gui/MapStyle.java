@@ -14,6 +14,21 @@ import java.util.List;
  * appearance is a matter of editing numbers here rather than hunting through the drawing code.
  */
 public final class MapStyle {
+    static {
+        retheme();
+    }
+
+    /** Takes the palette's colours from the player's theme; called again whenever it changes. */
+    static void retheme() {
+        BUTTON_FILL = Theme.navy(0xE81C2638);
+        BUTTON_FILL_HOVER = Theme.navy(0xF0283652);
+        BUTTON_BORDER = Theme.navy(0xFF2E3C58);
+        BUTTON_BORDER_HOVER = Theme.navy(0xFF4A5E88);
+        BUTTON_TEXT = HelperUi.TEXT;
+        BUTTON_TEXT_DISABLED = HelperUi.FAINT;
+        CARD_FILL = Theme.navy(0xF20F1624);
+    }
+
     private MapStyle() {
     }
 
@@ -59,16 +74,16 @@ public final class MapStyle {
     public static final int ZOOM_BUTTON_GAP = 2;
     public static final int ZOOM_BUTTON_MARGIN = 6;
 
-    public static final int BUTTON_FILL = 0xE81C2638;
-    public static final int BUTTON_FILL_HOVER = 0xF0283652;
-    public static final int BUTTON_BORDER = 0xFF2E3C58;
-    public static final int BUTTON_BORDER_HOVER = 0xFF4A5E88;
-    public static final int BUTTON_TEXT = HelperUi.TEXT;
-    public static final int BUTTON_TEXT_DISABLED = HelperUi.FAINT;
+    public static int BUTTON_FILL;
+    public static int BUTTON_FILL_HOVER;
+    public static int BUTTON_BORDER;
+    public static int BUTTON_BORDER_HOVER;
+    public static int BUTTON_TEXT;
+    public static int BUTTON_TEXT_DISABLED;
 
     // --- the information card ---
 
-    public static final int CARD_FILL = 0xF20F1624;
+    public static int CARD_FILL;
     public static final int CARD_SEPARATOR = 0x40FFFFFF;
     public static final int CARD_PADDING = 6;
     public static final int CARD_ROW_HEIGHT = 11;
@@ -169,7 +184,7 @@ public final class MapStyle {
     public static void wideButton(GuiGraphicsExtractor context, Font textRenderer, int x, int y,
                                   int width, Component label, boolean hovered, boolean confirmed,
                                   boolean danger) {
-        int fill = danger ? 0xF04A2024 : confirmed ? 0xF0204A2A : hovered ? 0xFF283652 : 0xFF1C2638;
+        int fill = danger ? 0xF04A2024 : confirmed ? 0xF0204A2A : hovered ? Theme.navy(0xFF283652) : Theme.navy(0xFF1C2638);
         int border = danger ? 0xFFE06C75 : confirmed ? 0xFF5FD37A
                 : hovered ? BUTTON_BORDER_HOVER : BUTTON_BORDER;
         HelperUi.framed(context, x, y, width, PIN_BUTTON_HEIGHT, 3, fill, border);

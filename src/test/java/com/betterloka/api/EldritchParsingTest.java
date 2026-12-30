@@ -1,6 +1,7 @@
 package com.betterloka.api;
 
 import com.betterloka.api.model.EldritchStats;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -185,4 +186,23 @@ class EldritchParsingTest {
         assertEquals(null, EldritchApi.parseFightData(FIGHT_PAGE, "abc123", "SomeoneElse"));
     }
 
+
+    @Test
+    void theListOfFightsIsReadWithItsDays() {
+        List<EldritchApi.FightRow> rows = EldritchApi.parseFightList("""
+                <table><tr><th>Date</th></tr>
+                <tr><td><h4 data-toggle="tooltip" title="10:52am">12/28</h4></td><td><a href="/fight?id=FCGD4Vm8aggJ">x</a></td></tr>
+                <tr><td><h4 data-toggle="tooltip" title="2:50am">1/3</h4></td><td><a href="/fight?id=abc">y</a></td></tr>
+                </table>""");
+        assertEquals(List.of(new EldritchApi.FightRow("FCGD4Vm8aggJ", 12, 28), new EldritchApi.FightRow("abc", 1, 3)), rows);
+    }
+
+    @Test
+    void aFightsChargesAreCountedPerPlayer() throws Exception {
+        List<EldritchApi.Charges> charges = EldritchApi.parseCharges("""
+                <script>var fightData = {"attackers":{"players":[{"name":"Anna","uuid":"a1","charges":[{"time":1},{"time":2}]}]},
+                "defenders":{"players":[{"name":"Ben","uuid":"b2","charges":[]},{"name":"Carl","uuid":"c3"}]}};</script>""");
+        assertEquals(List.of(new EldritchApi.Charges("a1", "Anna", 2), new EldritchApi.Charges("b2", "Ben", 0),
+                new EldritchApi.Charges("c3", "Carl", 0)), charges);
+    }
 }

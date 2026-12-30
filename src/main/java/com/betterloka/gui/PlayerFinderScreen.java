@@ -86,8 +86,6 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     private static final int CHIP_PADDING = 5;
     private static final int CHIP_GAP = 4;
 
-    private static final int CARD_BORDER = HelperUi.CARD_EDGE;
-    private static final int SEPARATOR = GuiTheme.SEPARATOR;
 
     /** How wide a chip's explanation is allowed to get before it wraps. */
     private static final int TOOLTIP_WIDTH = 190;
@@ -140,6 +138,15 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         this.window = new LokaWindow(this.title, Component.translatable("betterloka.module.player_finder.desc"),
                 this::onClose).content(MAX_CONTENT_WIDTH, 420);
     }
+
+    /** Opens already looking somebody up. */
+    public PlayerFinderScreen(Screen parent, String name) {
+        this(parent);
+        this.wanted = name;
+    }
+
+    /** Who to look up as soon as the screen is there; {@code null} once done. */
+    private String wanted;
 
     // Where things go in the window, worked out in init.
     private final LokaWindow window;
@@ -213,6 +220,11 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         }
 
         setInitialFocus(nameField);
+        if (wanted != null) {
+            nameField.setValue(wanted);
+            wanted = null;
+            search();
+        }
     }
 
     private Component tabLabel(Tab value) {
@@ -455,7 +467,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         int color = searching ? GuiTheme.MUTED : error != null ? GuiTheme.BAD : GuiTheme.MUTED;
         List<FormattedCharSequence> lines = this.font.split(message, width - 24);
         int height = 20 + lines.size() * LINE;
-        MapStyle.card(context, left, top, width, height, CARD_BORDER);
+        MapStyle.card(context, left, top, width, height, HelperUi.CARD_EDGE);
         int y = top + 10;
         for (FormattedCharSequence line : lines) {
             context.centeredText(this.font, line, window.centreX(), y, color);
@@ -476,7 +488,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         EldritchStats stats = profile.stats();
         double ratio = stats.killDeathRatio();
         int glow = GuiTheme.ratioColor(ratio);
-        MapStyle.card(context, left, top, STAND_WIDTH, bottom - top, CARD_BORDER);
+        MapStyle.card(context, left, top, STAND_WIDTH, bottom - top, HelperUi.CARD_EDGE);
 
         int centreX = left + STAND_WIDTH / 2;
         // As tall as the stand allows once the name, badge, dates, town and tag below have their room.
@@ -497,9 +509,9 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
 
         // The stand under their feet.
         int plinthY = skinY1 - 2;
-        context.fill(centreX - 30, plinthY, centreX + 30, plinthY + 4, 0xFF3A4766);
-        context.fill(centreX - 26, plinthY + 4, centreX + 26, plinthY + 10, 0xFF243048);
-        context.fill(centreX - 30, plinthY, centreX + 30, plinthY + 1, 0xFF5C6E96);
+        context.fill(centreX - 30, plinthY, centreX + 30, plinthY + 4, Theme.navy(0xFF3A4766));
+        context.fill(centreX - 26, plinthY + 4, centreX + 26, plinthY + 10, Theme.navy(0xFF243048));
+        context.fill(centreX - 30, plinthY, centreX + 30, plinthY + 1, Theme.navy(0xFF5C6E96));
 
         PlayerSkin look = skin != null ? skin.get() : null;
         if (look != null) {
@@ -690,7 +702,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         int inner = width - CARD_PADDING * 2;
         List<List<PlayerTrait>> rows = wrapChips(traits, inner);
         int height = CARD_PADDING * 2 + rows.size() * CHIP_HEIGHT + (rows.size() - 1) * CHIP_GAP;
-        MapStyle.card(context, left, y, width, height, CARD_BORDER);
+        MapStyle.card(context, left, y, width, height, HelperUi.CARD_EDGE);
 
         int rowY = y + CARD_PADDING;
         for (List<PlayerTrait> row : rows) {
@@ -782,7 +794,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     private int section(GuiGraphicsExtractor context, int x, int y, int width, Component title) {
         context.fill(x, y, x + 2, y + 8, GuiTheme.ACCENT);
         context.text(this.font, title.copy().withStyle(ChatFormatting.BOLD), x + 6, y, GuiTheme.TEXT);
-        context.fill(x, y + 11, x + width, y + 12, SEPARATOR);
+        context.fill(x, y + 11, x + width, y + 12, GuiTheme.SEPARATOR);
         return y + 16;
     }
 
@@ -802,7 +814,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     }
 
     private void tile(GuiGraphicsExtractor context, int x, int y, int width, Tile tile) {
-        MapStyle.card(context, x, y, width, TILE_HEIGHT, CARD_BORDER);
+        MapStyle.card(context, x, y, width, TILE_HEIGHT, HelperUi.CARD_EDGE);
         // Its colour along the top edge, and faintly through the tile.
         context.fill(x + 3, y + 1, x + width - 3, y + 3, tile.color());
         context.fill(x + 2, y + 3, x + width - 2, y + TILE_HEIGHT - 2, 0x14000000 | (tile.color() & 0xFFFFFF));
@@ -815,7 +827,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     /** Wins against losses as one bar: green for the wins, red for the rest. */
     private int winBar(GuiGraphicsExtractor context, int x, int y, int width, int wins, int losses) {
         int total = wins + losses;
-        context.fill(x, y, x + width, y + 4, 0xFF1B2538);
+        context.fill(x, y, x + width, y + 4, Theme.navy(0xFF1B2538));
         if (total > 0) {
             int split = (int) Math.round((double) width * wins / total);
             context.fill(x, y, x + split, y + 4, GuiTheme.GOOD);
@@ -869,7 +881,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         for (FightSummary fight : shownFights()) {
             int height = CARD_PADDING * 2 + LINE * 2;
             int edge = fight.victory() ? GuiTheme.GOOD : GuiTheme.BAD;
-            MapStyle.card(context, left, y, width, height, CARD_BORDER);
+            MapStyle.card(context, left, y, width, height, HelperUi.CARD_EDGE);
             context.fill(left + 1, y + 2, left + 3, y + height - 2, edge);
 
             int textX = left + CARD_PADDING + 3;
@@ -960,7 +972,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         return card(context, left, y, width, 5, (textX, textY, inner) -> {
             int column = (inner - 12) / 2;
             int rightX = textX + column + 12;
-            context.fill(textX + column + 5, textY, textX + column + 6, textY + LINE * 5 - 2, SEPARATOR);
+            context.fill(textX + column + 5, textY, textX + column + 6, textY + LINE * 5 - 2, GuiTheme.SEPARATOR);
 
             context.text(this.font,
                     Component.translatable("betterloka.finder.rivi", rivi.fights()).copy().withStyle(ChatFormatting.BOLD),
@@ -1007,7 +1019,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         BattleIndex index = BetterLokaClient.battleIndex();
         BattleIndex.PlayerRecord record = index.of(profile.uuid());
         BattleIndex.Progress progress = index.progress();
-        String month = BattleIndex.monthKey(LocalDate.now());
+        String month = BattleIndex.monthKey(BattleIndex.today());
         BattleIndex.Bucket rivi = record.rivi(month);
         BattleIndex.Bucket conquest = record.conquest(month);
         BattleIndex.Bucket totals = rivi.plus(conquest);
@@ -1089,7 +1101,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
                         label("betterloka.finder.rank"),
                         current.rank() == null ? "—" : current.rank().label(),
                         current.rank() == null ? GuiTheme.MUTED : current.rank().color());
-                context.fill(textX, textY + LINE * 4 - 2, textX + inner, textY + LINE * 4 - 1, SEPARATOR);
+                context.fill(textX, textY + LINE * 4 - 2, textX + inner, textY + LINE * 4 - 1, GuiTheme.SEPARATOR);
                 if (best == null) {
                     GuiTheme.statRow(context, this.font, textX, textY + LINE * 4, inner,
                             label("betterloka.finder.best_rank"),
@@ -1125,7 +1137,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     /** Draws a card of {@code rows} rows and returns the y just past it and one gap. */
     private int card(GuiGraphicsExtractor context, int left, int y, int width, int rows, CardBody body) {
         int height = CARD_PADDING * 2 + LINE * rows - 2;
-        MapStyle.card(context, left, y, width, height, CARD_BORDER);
+        MapStyle.card(context, left, y, width, height, HelperUi.CARD_EDGE);
         body.draw(left + CARD_PADDING, y + CARD_PADDING, width - CARD_PADDING * 2);
         return y + height + TILE_GAP;
     }

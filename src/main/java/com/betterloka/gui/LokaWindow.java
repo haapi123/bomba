@@ -183,7 +183,7 @@ public final class LokaWindow {
         int cw = font.width(text) + 12;
         int cx = right - cw;
         int cy = y + (HEADER - 14) / 2;
-        HelperUi.framed(context, cx, cy, cw, 14, 7, 0xFF141E30, 0xFF2B3A56);
+        HelperUi.framed(context, cx, cy, cw, 14, 7, Theme.navy(0xFF141E30), Theme.navy(0xFF2B3A56));
         context.text(font, text, cx + 6, cy + 3, color);
         return cx;
     }

@@ -529,7 +529,7 @@ public class AssistantScreen extends Screen implements LokaStyled {
             int toastWidth = this.font.width(toast) + 12;
             int x = (this.width - toastWidth) / 2;
             int y = backY() - 18;
-            context.fill(x, y, x + toastWidth, y + 14, 0xE0101015);
+            context.fill(x, y, x + toastWidth, y + 14, Theme.navy(0xE0101015));
             GuiTheme.chip(context, x, y, toastWidth, 14, toastGood ? GuiTheme.GOOD : GuiTheme.BAD);
             context.text(this.font, toast, x + 6, y + 3, toastGood ? GuiTheme.GOOD : GuiTheme.BAD);
         }
@@ -643,7 +643,7 @@ public class AssistantScreen extends Screen implements LokaStyled {
             int chipWidth = this.font.width(example) + 12;
             int x = left + (width - chipWidth) / 2;
             boolean hover = mouseX >= x && mouseX < x + chipWidth && mouseY >= y && mouseY < y + 14;
-            GuiTheme.chip(context, x, y, chipWidth, 14, hover ? GuiTheme.ACCENT : 0xFF4A4A5A);
+            GuiTheme.chip(context, x, y, chipWidth, 14, hover ? GuiTheme.ACCENT : Theme.navy(0xFF4A4A5A));
             context.text(this.font, example, x + 6, y + 3, hover ? GuiTheme.TEXT : GuiTheme.MUTED);
             hits.add(new Hit(x, y, chipWidth, 14, () -> {
                 if (input != null) {
@@ -722,7 +722,7 @@ public class AssistantScreen extends Screen implements LokaStyled {
                          Runnable action) {
         int chipWidth = this.font.width(label) + 8;
         boolean hover = mouseX >= x && mouseX < x + chipWidth && mouseY >= y && mouseY < y + 12;
-        GuiTheme.chip(context, x, y, chipWidth, 12, hover ? color : 0xFF4A4A5A);
+        GuiTheme.chip(context, x, y, chipWidth, 12, hover ? color : Theme.navy(0xFF4A4A5A));
         context.text(this.font, label, x + 4, y + 2, hover ? color : GuiTheme.MUTED);
         hits.add(new Hit(x, y, chipWidth, 12, action));
         return x + chipWidth;
@@ -793,7 +793,7 @@ public class AssistantScreen extends Screen implements LokaStyled {
                     && mouseY >= scroll.viewportTop() && mouseY < scroll.viewportBottom();
             GuiTheme.panel(context, left, y, width, rowHeight);
             if (selected || hover) {
-                GuiTheme.chip(context, left, y, width, rowHeight, selected ? GuiTheme.ACCENT : 0xFF5A5A6E);
+                GuiTheme.chip(context, left, y, width, rowHeight, selected ? GuiTheme.ACCENT : Theme.navy(0xFF5A5A6E));
             }
             int lineY = y + PAD;
             for (FormattedCharSequence line : lines) {

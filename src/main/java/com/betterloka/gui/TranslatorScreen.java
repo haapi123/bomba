@@ -560,7 +560,7 @@ public class TranslatorScreen extends Screen implements LokaStyled {
                     cell[1] + PICKER_CELL_HEIGHT, border);
             String name = TranslationService.languageName(code);
             context.centeredText(this.font, Component.literal(name), cell[0] + PICKER_CELL_WIDTH / 2,
-                    cell[1] + (PICKER_CELL_HEIGHT - 8) / 2, selected ? 0xFFFFE066 : GuiTheme.TEXT);
+                    cell[1] + (PICKER_CELL_HEIGHT - 8) / 2, selected ? Theme.gold(0xFFFFE066) : GuiTheme.TEXT);
         }
     }
 

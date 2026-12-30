@@ -23,7 +23,6 @@ public final class CoordsHud {
     static final int LINE = 10;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int AXES = 0xFF9AA6BE;
-    private static final int FACING = HelperUi.GOLD;
 
     private final BetterLokaConfig config;
 
@@ -63,13 +62,13 @@ public final class CoordsHud {
                 (int) Math.floor(player.getX()), (int) Math.floor(player.getY()), (int) Math.floor(player.getZ()));
         return List.of(
                 new Line(position, TEXT, ""),
-                new Line(Component.translatable(facing.key()).getString(), FACING, "  " + facing.axes()));
+                new Line(Component.translatable(facing.key()).getString(), HelperUi.GOLD, "  " + facing.axes()));
     }
 
     /** A made-up position, for placing the box before there is a world to stand in. */
     public static List<Line> sample() {
         return List.of(new Line("XYZ: 1234 / 64 / -567", TEXT, ""),
-                new Line(Component.translatable(Facing.NORTH_EAST.key()).getString(), FACING,
+                new Line(Component.translatable(Facing.NORTH_EAST.key()).getString(), HelperUi.GOLD,
                         "  " + Facing.NORTH_EAST.axes()));
     }
 

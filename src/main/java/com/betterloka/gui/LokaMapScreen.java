@@ -960,7 +960,6 @@ public class LokaMapScreen extends Screen implements LokaStyled {
     private static final int PLACE_BOX = 20;
     private static final int PLACE_BORDER = 0xFFF2C94C;
     private static final int PLACE_BORDER_HOVER = 0xFFFFF1B8;
-    private static final int PLACE_FILL = 0xE6141419;
 
     /** One place: its picture on a dark tile with a gold edge, and a point under it on the spot. */
     private void drawPlace(GuiGraphicsExtractor context, ImportantPlaces.Place place, boolean hover) {
@@ -976,7 +975,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         int top = y - PLACE_BOX - 4;
         context.fill(left + 1, top, left + PLACE_BOX - 1, top + PLACE_BOX, border);
         context.fill(left, top + 1, left + PLACE_BOX, top + PLACE_BOX - 1, border);
-        context.fill(left + 1, top + 1, left + PLACE_BOX - 1, top + PLACE_BOX - 1, PLACE_FILL);
+        context.fill(left + 1, top + 1, left + PLACE_BOX - 1, top + PLACE_BOX - 1, Theme.navy(0xE6141419));
         for (int row = 0; row < 4; row++) {
             context.fill(x - 3 + row, top + PLACE_BOX + row, x + 3 - row, top + PLACE_BOX + row + 1, border);
         }

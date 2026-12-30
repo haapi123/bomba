@@ -48,8 +48,6 @@ public class TownInfoScreen extends Screen implements LokaStyled {
     private static final int TILE_GAP = 4;
     private static final int SECTION_GAP = 10;
     private static final int CHIP_HEIGHT = 14;
-    private static final int CARD_BORDER = HelperUi.CARD_EDGE;
-    private static final int SEPARATOR = GuiTheme.SEPARATOR;
     private static final int ROW_HEIGHT = 26;
 
     /** How many past allies to name. Beyond a handful it stops being a summary. */
@@ -273,7 +271,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
         int left = contentLeft();
         int top = top();
         int bottom = bottom();
-        MapStyle.card(context, left, top, STAND_WIDTH, bottom - top, CARD_BORDER);
+        MapStyle.card(context, left, top, STAND_WIDTH, bottom - top, HelperUi.CARD_EDGE);
         int centreX = left + STAND_WIDTH / 2;
 
         int clothWidth = 58;
@@ -521,7 +519,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
             if (subOwners.isEmpty()) {
                 return;
             }
-            context.fill(textX, textY + LINE - 2, textX + inner, textY + LINE - 1, SEPARATOR);
+            context.fill(textX, textY + LINE - 2, textX + inner, textY + LINE - 1, GuiTheme.SEPARATOR);
             context.text(this.font, Component.translatable("betterloka.town_finder.subowners", subOwners.size()),
                     textX, textY + LINE, GuiTheme.MUTED);
             int column = inner / OFFICER_COLUMNS;
@@ -588,7 +586,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
             GuiTheme.statRow(context, this.font, textX, textY, inner, label("betterloka.town_finder.alliance"),
                     allianceName == null ? label("betterloka.town_finder.no_alliance") : allianceName,
                     allianceName == null ? GuiTheme.MUTED : GuiTheme.ACCENT);
-            context.fill(textX, textY + LINE - 2, textX + inner, textY + LINE - 1, SEPARATOR);
+            context.fill(textX, textY + LINE - 2, textX + inner, textY + LINE - 1, GuiTheme.SEPARATOR);
             context.text(this.font, Component.translatable("betterloka.town_finder.usual_allies"), textX,
                     textY + LINE, GuiTheme.MUTED);
             if (partners.isEmpty()) {
@@ -618,7 +616,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
         for (MapTerritory territory : held) {
             boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + ROW_HEIGHT
                     && mouseY >= top() && mouseY < bottom();
-            MapStyle.card(context, x, y, width, ROW_HEIGHT, hovered ? color : CARD_BORDER);
+            MapStyle.card(context, x, y, width, ROW_HEIGHT, hovered ? color : HelperUi.CARD_EDGE);
             context.fill(x + 1, y + 2, x + 3, y + ROW_HEIGHT - 2, color);
             int textX = x + CARD_PADDING + 3;
             int right = x + width - CARD_PADDING;
@@ -659,7 +657,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
     private int section(GuiGraphicsExtractor context, int x, int y, int width, Component title) {
         context.fill(x, y, x + 2, y + 8, color);
         context.text(this.font, title.copy().withStyle(ChatFormatting.BOLD), x + 6, y, GuiTheme.TEXT);
-        context.fill(x, y + 11, x + width, y + 12, SEPARATOR);
+        context.fill(x, y + 11, x + width, y + 12, GuiTheme.SEPARATOR);
         return y + 16;
     }
 
@@ -673,7 +671,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
             int thisWidth = column == perRow - 1 ? x + width - tileX : tileWidth;
             int tileY = y + row * (TILE_HEIGHT + TILE_GAP);
             Tile tile = tiles.get(i);
-            MapStyle.card(context, tileX, tileY, thisWidth, TILE_HEIGHT, CARD_BORDER);
+            MapStyle.card(context, tileX, tileY, thisWidth, TILE_HEIGHT, HelperUi.CARD_EDGE);
             context.fill(tileX + 2, tileY + 1, tileX + thisWidth - 2, tileY + 3, tile.color());
             context.fill(tileX + 2, tileY + 3, tileX + thisWidth - 2, tileY + TILE_HEIGHT - 2,
                     0x14000000 | (tile.color() & 0xFFFFFF));
@@ -687,7 +685,7 @@ public class TownInfoScreen extends Screen implements LokaStyled {
 
     private int card(GuiGraphicsExtractor context, int x, int y, int width, int rows, CardBody body) {
         int height = CARD_PADDING * 2 + LINE * rows - 2;
-        MapStyle.card(context, x, y, width, height, CARD_BORDER);
+        MapStyle.card(context, x, y, width, height, HelperUi.CARD_EDGE);
         body.draw(x + CARD_PADDING, y + CARD_PADDING, width - CARD_PADDING * 2);
         return y + height + TILE_GAP;
     }

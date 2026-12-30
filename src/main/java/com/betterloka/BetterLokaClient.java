@@ -74,6 +74,7 @@ public class BetterLokaClient implements ClientModInitializer {
     private static KeyMapping shulkerTimerKey;
     private static KeyMapping glowstoneTimerKey;
     private static KeyMapping coordsPositionKey;
+    private static KeyMapping slotLockKey;
     private static HttpTransport transport;
     private static LokaApi loka;
     private static EldritchApi eldritch;
@@ -86,6 +87,7 @@ public class BetterLokaClient implements ClientModInitializer {
     private static com.betterloka.duel.Duelists duelists;
     private static BattleIndex battleIndex;
     private static com.betterloka.stats.EloService elo;
+    private static com.betterloka.stats.Leaderboards leaderboards;
     private static TranslationService translations;
     private static ChatLog chatLog;
     private static TownLogger townLogger;
@@ -105,6 +107,7 @@ public class BetterLokaClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         config = BetterLokaConfig.load(configDir().resolve("config.json"));
+        com.betterloka.gui.Theme.set(config.theme());
 
         transport = new HttpTransport();
         loka = new LokaApi(transport);
@@ -118,7 +121,10 @@ public class BetterLokaClient implements ClientModInitializer {
         // a player searched for under an old one.
         elo = new com.betterloka.stats.EloService(transport, configDir().resolve("elo.json"),
                 transport.backgroundExecutor());
-        elo.start();
+        // Not from a development run: the site does not want automated readers, and a test is one.
+        if (!DEV) {
+            elo.start();
+        }
         stats.useElo(elo);
         // v4: the index also keeps the last two seasons and every player's summed record.
         arenaStats = new ArenaService(arena, configDir().resolve("arena-history-v4.json"));
@@ -128,6 +134,9 @@ public class BetterLokaClient implements ClientModInitializer {
         // Loka's battle archive is the only place a career splits by format. Built on demand rather
         // than at startup — it is 77 MB the first time — and kept once built.
         battleIndex = new BattleIndex(loka, configDir().resolve("battle-index.json"));
+        leaderboards = new com.betterloka.stats.Leaderboards(arenaStats, battleIndex,
+                new com.betterloka.stats.MonthCharges(eldritch, configDir().resolve("month-charges.json")), elo, loka,
+                transport.backgroundExecutor(), transport.bulkExecutor());
         // What the Player Finder's "Nemesis of" and "Previously known as" kept, before both went.
         deleteQuietly(configDir().resolve("nemesis.json"));
         deleteQuietly(configDir().resolve("name-history.json"));
@@ -245,6 +254,11 @@ public class BetterLokaClient implements ClientModInitializer {
         // its screen after, so the coordinates win. Rebindable from Options -> Controls.
         coordsPositionKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.betterloka.coords_position", InputConstants.KEY_P, KEY_CATEGORY));
+        // K is free in vanilla. In the world it locks what is in the hand; over a slot, what is there.
+        slotLockKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.betterloka.slot_lock", InputConstants.KEY_K, KEY_CATEGORY));
+        com.betterloka.slotlock.SlotLock slotLock = new com.betterloka.slotlock.SlotLock(config);
+        slotLock.register();
         new com.betterloka.helper.CoordsHud(config).register();
         // Duels: the player's own statistics after each one. The opponent's are never read, and nothing
         // is sent anywhere.
@@ -263,6 +277,11 @@ public class BetterLokaClient implements ClientModInitializer {
             while (glowstoneTimerKey.consumeClick()) {
                 toggleTimer(grindTimers.glowstone(), "betterloka.grind.tab.glowstone");
             }
+            while (slotLockKey.consumeClick()) {
+                if (client.gui.screen() == null) {
+                    slotLock.toggleHeld();
+                }
+            }
             while (coordsPositionKey.consumeClick()) {
                 var open = client.gui.screen();
                 if (open == null || open instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
@@ -274,7 +293,7 @@ public class BetterLokaClient implements ClientModInitializer {
         if (DEV && "1".equals(System.getenv("BETTERLOKA_SHOTS"))) {
             DevShots.register();
         }
-        if (DEV && java.util.Set.of("1", "map", "waypoints", "shrines", "translator", "market", "fights", "helper", "finder", "v41", "v42", "v43", "v46", "v48", "logo", "duel", "zoomspam", "video").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
+        if (DEV && java.util.Set.of("1", "map", "waypoints", "shrines", "translator", "market", "fights", "helper", "finder", "v41", "v42", "v43", "v46", "v48", "logo", "duel", "zoomspam", "video", "locks", "sound", "boards", "theme").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
             DevDiagnostics.register();
         }
 
@@ -352,6 +371,16 @@ public class BetterLokaClient implements ClientModInitializer {
     /** The player's own ranked record, for the duel screen. */
     public static com.betterloka.duel.Duelists duelists() {
         return duelists;
+    }
+
+    /** The top twenties. */
+    public static com.betterloka.stats.Leaderboards leaderboards() {
+        return leaderboards;
+    }
+
+    /** The key that locks an item; {@code null} before the game has started. */
+    public static KeyMapping slotLockKey() {
+        return slotLockKey;
     }
 
     public static ArenaService arenaStats() {
@@ -482,7 +511,9 @@ public class BetterLokaClient implements ClientModInitializer {
             }
             arenaStats.prewarm();
             market.sweep(MARKET_PREFETCH_MILLIS);
-            elo.refreshIfDue();
+            if (!DEV) {
+                elo.refreshIfDue();
+            }
         } catch (RuntimeException e) {
             BetterLoka.LOGGER.debug("Warm-up failed", e);
         }

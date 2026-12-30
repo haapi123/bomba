@@ -117,6 +117,19 @@ public final class DevDiagnostics {
             ClientTickEvents.END_CLIENT_TICK.register(ignored -> tick());
             return;
         }
+        switch (String.valueOf(System.getenv("BETTERLOKA_DIAG"))) {
+            case "locks" -> locksInput();
+            case "sound" -> soundInput();
+            case "boards" -> boardsInput();
+            case "theme" -> themeInput();
+            default -> {
+            }
+        }
+        if (java.util.Set.of("locks", "sound", "boards", "theme").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
+            step(2, () -> client().stop());
+            ClientTickEvents.END_CLIENT_TICK.register(ignored -> tick());
+            return;
+        }
         if ("duel".equals(System.getenv("BETTERLOKA_DIAG"))) {
             duelInput();
             ClientTickEvents.END_CLIENT_TICK.register(ignored -> tick());
@@ -2451,6 +2464,264 @@ public final class DevDiagnostics {
      * by nobody, and a fight against a dummy with a real sword — swings, hits, sweeps, a jump crit
      * and a miss — so the server's own packets go through the hooks, then the summary in chat.
      */
+    // --- 0.67: Slot Lock, Duels Bind, the leaderboards and the colours ---
+
+    private static void scale(int scale) {
+        client().options.guiScale().set(scale);
+        client().resizeGui();
+        client().gui.toastManager().clear();
+    }
+
+    private static void check(String what, boolean ok) {
+        BetterLoka.LOGGER.info("DIAG check {} {}", ok ? "OK  " : "FAIL", what);
+    }
+
+    private static net.minecraft.world.item.ItemStack inv(int slot) {
+        return client().player.getInventory().getItem(slot);
+    }
+
+    /** What the server thinks is there, which is what counts. */
+    private static net.minecraft.world.item.ItemStack serverInv(int slot) {
+        return client().getSingleplayerServer().getPlayerList().getPlayers().getFirst().getInventory().getItem(slot);
+    }
+
+    private static int menuSlot(int inventorySlot) {
+        for (net.minecraft.world.inventory.Slot slot : client().player.containerMenu.slots) {
+            if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == inventorySlot) {
+                return slot.index;
+            }
+        }
+        return -1;
+    }
+
+    private static void clickSlot(int slot, int button, net.minecraft.world.inventory.ContainerInput input) {
+        client().gameMode.handleContainerInput(client().player.containerMenu.containerId, slot, button, input, client().player);
+    }
+
+    private static void press(int key) {
+        net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD.getOrCreate(key));
+    }
+
+    private void locksInput() {
+        var config = BetterLokaClient.config();
+        step(2, () -> {
+            scale(3);
+            config.clearLocks();
+            config.setSlotLockEnabled(true);
+            server("gamemode survival @a");
+            server("clear @a");
+            server("tp @a 0 -60 0 0 40");
+            server("setblock 0 -60 2 chest");
+            server("item replace entity @a hotbar.0 with diamond_sword[enchantments={sharpness:5}]");
+            server("item replace entity @a hotbar.1 with ender_pearl 16");
+            server("item replace entity @a hotbar.2 with cobblestone 64");
+            server("item replace entity @a hotbar.3 with golden_apple 5");
+            server("item replace entity @a inventory.0 with bow");
+            server("item replace entity @a armor.chest with diamond_chestplate");
+        });
+        // The key in the world locks the sword; Q then does nothing, and still drops what is not locked.
+        step(20, () -> {
+            client().player.getInventory().setSelectedSlot(0);
+            press(BetterLokaClient.slotLockKey().getDefaultKey().getValue());
+        });
+        step(5, () -> check("key locks the held item", config.lockedItems().size() == 1));
+        step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_Q));
+        step(10, () -> check("Q does not drop a locked item", !inv(0).isEmpty() && !serverInv(0).isEmpty()));
+        shot(2, "locks-hotbar");
+        step(5, () -> client().player.getInventory().setSelectedSlot(2));
+        step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_Q));
+        step(10, () -> check("Q still drops an unlocked item", serverInv(2).getCount() == 63));
+        step(2, () -> config.setSlotLocked(1, true));
+        step(2, () -> client().player.getInventory().setSelectedSlot(1));
+        step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_Q));
+        step(10, () -> check("Q does not drop from a locked slot", serverInv(1).getCount() == 16));
+
+        step(5, () -> client().gameMode.useItemOn(client().player, net.minecraft.world.InteractionHand.MAIN_HAND,
+                new net.minecraft.world.phys.BlockHitResult(new net.minecraft.world.phys.Vec3(0.5, -59.5, 2.5),
+                        net.minecraft.core.Direction.NORTH, new net.minecraft.core.BlockPos(0, -60, 2), false)));
+        step(20, () -> check("a chest is open", client().player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu));
+        shot(5, "locks-chest");
+        var quick = net.minecraft.world.inventory.ContainerInput.QUICK_MOVE;
+        var pickup = net.minecraft.world.inventory.ContainerInput.PICKUP;
+        var swap = net.minecraft.world.inventory.ContainerInput.SWAP;
+        var thrown = net.minecraft.world.inventory.ContainerInput.THROW;
+        step(5, () -> {
+            clickSlot(menuSlot(0), 0, quick);
+            clickSlot(menuSlot(1), 0, quick);
+            clickSlot(menuSlot(3), 0, quick);
+        });
+        step(10, () -> check("shift-click keeps the locked item and slot, moves the rest",
+                !serverInv(0).isEmpty() && serverInv(1).getCount() == 16 && serverInv(3).isEmpty()));
+        step(5, () -> {
+            clickSlot(5, 0, swap);
+            clickSlot(6, 1, swap);
+        });
+        step(10, () -> check("number keys keep them out of the chest", !serverInv(0).isEmpty() && serverInv(1).getCount() == 16));
+        step(5, () -> {
+            clickSlot(menuSlot(0), 1, thrown);
+            clickSlot(menuSlot(1), 1, thrown);
+            clickSlot(menuSlot(1), 0, pickup);
+        });
+        step(10, () -> check("neither thrown nor picked up", !serverInv(0).isEmpty() && serverInv(1).getCount() == 16
+                && client().player.containerMenu.getCarried().isEmpty()));
+        // The sword picked up: not into the chest, not outside, but into another of the player's slots.
+        step(5, () -> {
+            clickSlot(menuSlot(0), 0, pickup);
+            clickSlot(8, 0, pickup);
+            clickSlot(-999, 0, pickup);
+        });
+        step(10, () -> check("a held locked item goes neither into the chest nor outside",
+                client().player.containerMenu.getCarried().is(net.minecraft.world.item.Items.DIAMOND_SWORD)));
+        step(5, () -> clickSlot(menuSlot(4), 0, pickup));
+        step(10, () -> check("but into another of the player's own slots", serverInv(4).is(net.minecraft.world.item.Items.DIAMOND_SWORD)));
+        // Into an empty locked slot, and then not out of it.
+        step(5, () -> {
+            config.setSlotLocked(8, true);
+            clickSlot(menuSlot(9), 0, pickup);
+            clickSlot(menuSlot(8), 0, pickup);
+        });
+        step(10, () -> check("an item can be put into a locked slot", serverInv(8).is(net.minecraft.world.item.Items.BOW)));
+        step(5, () -> clickSlot(menuSlot(8), 0, pickup));
+        step(10, () -> check("and does not come out", serverInv(8).is(net.minecraft.world.item.Items.BOW)
+                && client().player.containerMenu.getCarried().isEmpty()));
+        step(5, () -> {
+            config.setSlotLockEnabled(false);
+            clickSlot(menuSlot(8), 0, quick);
+        });
+        step(10, () -> {
+            check("switched off, nothing is held back", serverInv(8).isEmpty());
+            config.setSlotLockEnabled(true);
+            client().player.closeContainer();
+        });
+        step(5, () -> {
+            server("item replace entity @a inventory.4 with shield");
+            server("item replace entity @a inventory.13 with shield");
+            client().gui.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(client().player));
+        });
+        // The key over whatever slot the pointer is on; the harness's pointer rests mid-window.
+        step(10, () -> {
+            int before = config.lockedItems().size();
+            boolean taken = client().gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(
+                    BetterLokaClient.slotLockKey().getDefaultKey().getValue(), 0, 0));
+            check("the key locks the item under the pointer", taken && config.lockedItems().size() == before + 1);
+        });
+        shot(10, "locks-inventory");
+
+        // The settings: the picture painted by dragging, and the duel sound.
+        step(5, () -> {
+            com.betterloka.gui.LokaHelperScreen helper = new com.betterloka.gui.LokaHelperScreen(null);
+            client().gui.setScreen(helper);
+            helper.devPage("slots");
+        });
+        shot(15, "locks-page");
+        step(2, () -> client().gui.screen().mouseScrolled(client().gui.screen().width / 2.0, 150, 0, -20));
+        shot(10, "locks-page-scrolled");
+        step(2, () -> ((com.betterloka.gui.LokaHelperScreen) client().gui.screen()).devPage("duels"));
+        shot(10, "locks-duels");
+        step(2, config::clearLocks);
+    }
+
+    /** Needs a sound device; {@code ALSOFT_DRIVERS=wave} records what is played. */
+    private void soundInput() {
+        var config = BetterLokaClient.config();
+        step(2, () -> {
+            config.setDuelBindEnabled(true);
+            config.setDuelBindSound("faceit");
+            com.betterloka.duel.DuelTracker.get().onMessage(matchReady(null));
+        });
+        step(10, () -> check("the Faceit sound plays when a duel is found", com.betterloka.duel.DuelBind.isPlaying()));
+        step(130, () -> check("and ends by itself", !com.betterloka.duel.DuelBind.isPlaying()));
+        step(2, () -> {
+            config.setDuelBindSound("default");
+            com.betterloka.duel.DuelTracker.get().onMessage(matchReady(null));
+        });
+        step(5, () -> check("the default one plays", com.betterloka.duel.DuelBind.isPlaying()));
+        step(60, () -> {
+            config.setDuelBindEnabled(false);
+            com.betterloka.duel.DuelTracker.get().onMessage(matchReady(null));
+        });
+        step(5, () -> {
+            check("switched off, none does", !com.betterloka.duel.DuelBind.isPlaying());
+            config.setDuelBindEnabled(true);
+        });
+    }
+
+    private void boardsInput() {
+        step(2, () -> {
+            scale(3);
+            client().gui.setScreen(new com.betterloka.gui.BetterLokaMenuScreen(null));
+        });
+        shot(20, "boards-menu");
+        step(2, () -> client().gui.setScreen(new com.betterloka.gui.LeaderboardScreen(null)));
+        shot(100, "boards-ranked-live");
+        for (var kind : new com.betterloka.stats.Leaderboards.Kind[] {com.betterloka.stats.Leaderboards.Kind.KILLS,
+                com.betterloka.stats.Leaderboards.Kind.CHARGES, com.betterloka.stats.Leaderboards.Kind.RIVI,
+                com.betterloka.stats.Leaderboards.Kind.ELO}) {
+            step(2, () -> ((com.betterloka.gui.LeaderboardScreen) client().gui.screen()).devKind(kind,
+                    System.getenv("BETTERLOKA_MONTH") == null));
+            shot(kind == com.betterloka.stats.Leaderboards.Kind.ELO ? 20 : 300, "boards-" + kind.name().toLowerCase(java.util.Locale.ROOT));
+            step(2, () -> {
+                var board = ((com.betterloka.gui.LeaderboardScreen) client().gui.screen()).devBoard();
+                BetterLoka.LOGGER.info("DIAG board {} {} {}/{} rows={} {}", kind, board.state(), board.done(), board.total(),
+                        board.rows().size(), board.rows().stream().limit(4).toList());
+            });
+        }
+        // The ladder cannot be read from here, so it is shown with made-up records of the kills board's players.
+        step(2, () -> {
+            var rows = BetterLokaClient.leaderboards().board(com.betterloka.stats.Leaderboards.Kind.KILLS, false).rows();
+            String[] ranks = {"Bedrock", "Netherite III", "Netherite II", "Netherite I", "Diamond III", "Diamond II"};
+            java.util.List<com.betterloka.api.model.ArenaEntry> ladder = new ArrayList<>();
+            for (var row : rows) {
+                int i = row.place() - 1;
+                ladder.add(new com.betterloka.api.model.ArenaEntry(String.valueOf(row.name()), row.uuid(), 214 - 9 * i, 41 + 3 * i,
+                        com.betterloka.api.model.ArenaRank.parse(ranks[Math.min(5, i / 2)]), 0, 0, i + 1));
+            }
+            BetterLokaClient.leaderboards().devRanked(ladder);
+            ((com.betterloka.gui.LeaderboardScreen) client().gui.screen()).devKind(com.betterloka.stats.Leaderboards.Kind.RANKED, true);
+        });
+        shot(60, "boards-ranked-staged");
+        step(2, () -> scale(4));
+        shot(40, "boards-ranked-scale4");
+        step(2, () -> scale(2));
+        shot(40, "boards-ranked-scale2");
+        step(2, () -> {
+            scale(4);
+            client().gui.setScreen(new com.betterloka.gui.BetterLokaMenuScreen(null));
+        });
+        shot(20, "boards-menu-scale4");
+    }
+
+    private void themeInput() {
+        step(2, () -> {
+            scale(3);
+            client().gui.setScreen(new com.betterloka.gui.ThemeScreen(null));
+        });
+        shot(15, "theme-default");
+        for (com.betterloka.gui.Theme.Preset preset : new com.betterloka.gui.Theme.Preset[] {
+                com.betterloka.gui.Theme.Preset.CRIMSON, com.betterloka.gui.Theme.Preset.SAKURA}) {
+            String name = preset.name().toLowerCase(java.util.Locale.ROOT);
+            step(2, () -> {
+                BetterLokaClient.config().setTheme(preset.palette());
+                client().gui.setScreen(new com.betterloka.gui.ThemeScreen(null));
+            });
+            shot(15, "theme-" + name);
+            step(2, () -> client().gui.setScreen(new com.betterloka.gui.BetterLokaMenuScreen(null)));
+            shot(15, "theme-" + name + "-menu");
+            step(2, () -> {
+                com.betterloka.gui.LokaHelperScreen helper = new com.betterloka.gui.LokaHelperScreen(null);
+                client().gui.setScreen(helper);
+                helper.devPage("display");
+            });
+            shot(15, "theme-" + name + "-helper");
+        }
+        step(2, () -> {
+            BetterLokaClient.config().setTheme(com.betterloka.gui.Theme.Preset.NAVY.palette());
+            scale(4);
+            client().gui.setScreen(new com.betterloka.gui.ThemeScreen(null));
+        });
+        shot(15, "theme-scale4");
+    }
+
     /** Who the staged duel is against: a ranked player, for the ranked lines. */
     private static final String DUEL_OPPONENT = System.getenv().getOrDefault("BETTERLOKA_DUEL_OPPONENT", "Knucior");
     /** A named opponent means the run is being filmed: tidier chat, an opponent that stands its ground. */

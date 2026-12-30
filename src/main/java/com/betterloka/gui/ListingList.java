@@ -110,7 +110,7 @@ final class ListingList {
         int y = row.y();
         int width = row.width();
 
-        MapStyle.card(context, x, y, width, row.height(), hovered ? 0xFF8A8AA8 : 0xFF2C2C38);
+        MapStyle.card(context, x, y, width, row.height(), hovered ? 0xFF8A8AA8 : Theme.navy(0xFF2C2C38));
 
         // The slot, as an inventory draws one, with the item and its count and wear in it.
         int slotX = x + PADDING;

@@ -14,7 +14,6 @@ public final class ScrollPanel {
     public static final int BAR_WIDTH = 6;
 
     private static final int TRACK_COLOR = 0x26FFFFFF;
-    private static final int THUMB_COLOR = 0xFF46557A;
     private static final int THUMB_HOVER_COLOR = 0xFF7A8CB8;
     private static final int MIN_THUMB_HEIGHT = 16;
 
@@ -173,6 +172,6 @@ public final class ScrollPanel {
         int barW = hovered ? BAR_WIDTH - 2 : BAR_WIDTH - 3;
         int bx = barX + (BAR_WIDTH - 2 - barW);
         HelperUi.round(context, bx, y, barW, height, barW / 2, TRACK_COLOR);
-        HelperUi.round(context, bx, thumbY, barW, thumbHeight, barW / 2, hovered ? THUMB_HOVER_COLOR : THUMB_COLOR);
+        HelperUi.round(context, bx, thumbY, barW, thumbHeight, barW / 2, hovered ? Theme.navy(THUMB_HOVER_COLOR) : Theme.navy(0xFF46557A));
     }
 }

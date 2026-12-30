@@ -8,7 +8,9 @@
     "DuelSwingMixin",
     "DuelChatClickMixin",
     "LokaButtonMixin",
-    "LokaEditBoxMixin"
+    "LokaEditBoxMixin",
+    "SlotLockClickMixin",
+    "SlotLockScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

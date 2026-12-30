@@ -67,4 +67,33 @@ class BetterLokaConfigTest {
         config.setCoordsHudScale(70);
         assertEquals(70, BetterLokaConfig.load(dir.resolve("config.json")).coordsHudScale());
     }
+
+    @Test
+    void locksColoursAndTheDuelSoundAreKept(@TempDir Path dir) {
+        Path file = dir.resolve("config.json");
+        BetterLokaConfig config = BetterLokaConfig.load(file);
+        assertEquals(0, config.lockedSlotCount(), "nothing is locked until the player locks it");
+        assertEquals(com.betterloka.gui.Theme.Preset.NAVY.palette(), config.theme());
+        assertEquals("default", config.duelBindSound());
+
+        config.setSlotLocked(4, true);
+        config.setSlotLocked(40, true);
+        config.setSlotLocked(4, true);
+        config.setSlotLocked(40, false);
+        config.lockItem(new BetterLokaConfig.LockedItem("minecraft:bow|x", "minecraft:bow", "Łuk"));
+        config.setDuelBindSound("faceit");
+        config.setTheme(com.betterloka.gui.Theme.Preset.OCEAN.palette());
+
+        BetterLokaConfig again = BetterLokaConfig.load(file);
+        assertEquals(1, again.lockedSlotCount());
+        assertEquals(true, again.slotLocked(4));
+        assertEquals("Łuk", again.lockedItems().getFirst().name());
+        assertEquals("faceit", again.duelBindSound());
+        assertEquals(com.betterloka.gui.Theme.Preset.OCEAN.palette(), again.theme());
+        assertEquals(true, again.unlockItem("minecraft:bow|x"));
+        assertEquals(false, again.unlockItem("minecraft:bow|x"));
+        again.clearLocks();
+        assertEquals(0, BetterLokaConfig.load(file).lockedSlotCount());
+        com.betterloka.gui.Theme.set(com.betterloka.gui.Theme.Preset.NAVY.palette());
+    }
 }

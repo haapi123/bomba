@@ -1,8 +1,18 @@
 package com.betterloka.stats;
 
+import com.betterloka.api.ApiException;
+import com.betterloka.api.LokaApi;
+import com.betterloka.api.model.BattleParticipant;
+import com.betterloka.api.model.BattleZone;
 import org.junit.jupiter.api.Test;
 
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -107,5 +117,105 @@ class BattleIndexTest {
 
         assertTrue(done.complete(), "every page read is a finished build");
         assertEquals(100, done.percent());
+    }
+
+    // --- keeping up with the archive ---
+
+    private static final UUID ANNA = new UUID(1, 1);
+    private static final UUID BEN = new UUID(1, 2);
+
+    /** An archive of battles, newest first and twenty to a page, as Loka serves it. */
+    private static final class Archive implements BattleIndex.Archive {
+        private final List<BattleZone> battles = new ArrayList<>();
+        private int failFrom = Integer.MAX_VALUE;
+        private int asked;
+
+        /** @param at when it ended; a battle has Anna on 3 kills and Ben on 1 */
+        void fought(String name, long at) {
+            battles.addFirst(new BattleZone("b" + at, name, at - 1000, at, false, null, null, null, null,
+                    List.of(new BattleParticipant(ANNA, 3, 1, true, true, null), new BattleParticipant(BEN, 1, 3, false, true, null)), 1, 1));
+        }
+
+        @Override
+        public LokaApi.BattlePage page(int page, boolean background) throws ApiException {
+            asked++;
+            if (page >= failFrom) {
+                throw new ApiException("down", false);
+            }
+            int from = Math.min(battles.size(), page * LokaApi.PAGE_SIZE);
+            return new LokaApi.BattlePage(List.copyOf(battles.subList(from, Math.min(battles.size(), from + LokaApi.PAGE_SIZE))),
+                    (battles.size() + LokaApi.PAGE_SIZE - 1) / LokaApi.PAGE_SIZE, battles.size());
+        }
+    }
+
+    private static void build(BattleIndex index) {
+        for (int i = 0; i < 100 && index.sweep() && !index.progress().complete(); i++) {
+            // Until it is whole or gives up.
+        }
+    }
+
+    /** Every battle since the last sweep is added, however many pages of them there are. */
+    @Test
+    void nothingFoughtSinceTheLastSweepIsLost(@TempDir Path dir) {
+        Archive archive = new Archive();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 130; i++) {
+            archive.fought(i % 10 == 0 ? "lilboi-3" : "north-3", now - 1_000_000 + i * 1000L);
+        }
+        BattleIndex index = new BattleIndex(archive, dir.resolve("index.json"));
+        build(index);
+        assertTrue(index.progress().complete());
+        assertEquals(117 * 3, index.top(false, null, 5).getFirst().bucket().kills());
+        assertEquals(13 * 3, index.top(true, null, 5).getFirst().bucket().kills());
+
+        for (int i = 0; i < 75; i++) {
+            archive.fought("north-3", now + i * 1000L);
+        }
+        index.sweep();
+        assertEquals((117 + 75) * 3, index.top(false, null, 5).getFirst().bucket().kills());
+        index.sweep();
+        assertEquals((117 + 75) * 3, index.top(false, null, 5).getFirst().bucket().kills(), "and none is counted twice");
+        assertEquals(117 + 75, index.top(false, null, 5).get(1).bucket().fights());
+    }
+
+    /** A sweep cut off before it met what it had leaves the index as it was, to be caught up later. */
+    @Test
+    void aSweepCutShortLeavesNoGap(@TempDir Path dir) {
+        Archive archive = new Archive();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 60; i++) {
+            archive.fought("north-3", now - 1_000_000 + i * 1000L);
+        }
+        BattleIndex index = new BattleIndex(archive, dir.resolve("index.json"));
+        build(index);
+        for (int i = 0; i < 50; i++) {
+            archive.fought("north-3", now + i * 1000L);
+        }
+        archive.failFrom = 1;
+        index.sweep();
+        assertTrue(index.failed());
+        assertEquals(60 * 3, index.top(false, null, 1).getFirst().bucket().kills());
+        archive.failFrom = Integer.MAX_VALUE;
+        index.sweep();
+        assertEquals(110 * 3, index.top(false, null, 1).getFirst().bucket().kills());
+    }
+
+    @Test
+    void theTopIsByKillsAndForAMonthOrForAll(@TempDir Path dir) {
+        Archive archive = new Archive();
+        long now = System.currentTimeMillis();
+        archive.fought("lilboi-3", now - 70L * 24 * 60 * 60 * 1000);
+        archive.fought("lilboi-3", now - 1000);
+        BattleIndex index = new BattleIndex(archive, dir.resolve("index.json"));
+        assertFalse(index.coversMonth(), "nothing read yet");
+        build(index);
+        assertTrue(index.coversMonth());
+        List<BattleIndex.Top> all = index.top(true, null, 20);
+        assertEquals(List.of(ANNA, BEN), all.stream().map(BattleIndex.Top::uuid).toList());
+        assertEquals(6, all.getFirst().bucket().kills());
+        assertEquals(3, index.top(true, BattleIndex.monthKey(java.time.LocalDate.ofInstant(
+                java.time.Instant.ofEpochMilli(now - 1000), BattleIndex.ZONE)), 20).getFirst().bucket().kills());
+        assertEquals(1, index.top(true, null, 1).size());
+        assertTrue(index.top(false, null, 20).isEmpty(), "RIVI is not Conquest");
     }
 }

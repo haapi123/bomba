@@ -7,8 +7,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Shared colours and small drawing helpers, so every BetterLoka screen looks like the same mod. */
 public final class GuiTheme {
-    public static final int TEXT = HelperUi.TEXT;
-    public static final int MUTED = HelperUi.MUTED;
+    public static int TEXT;
+    public static int MUTED;
     public static final int ACCENT = 0xFF4FC3F7;
     public static final int GOOD = 0xFF7BD88F;
     public static final int BAD = 0xFFE06C75;
@@ -24,7 +24,7 @@ public final class GuiTheme {
         int fill = (color & 0x00FFFFFF) | 0x30000000;
         int radius = Math.min(4, height / 2);
         HelperUi.round(context, x, y, width, height, radius, color);
-        HelperUi.round(context, x + 1, y + 1, width - 2, height - 2, Math.max(0, radius - 1), 0xFF0E1522);
+        HelperUi.round(context, x + 1, y + 1, width - 2, height - 2, Math.max(0, radius - 1), Theme.navy(0xFF0E1522));
         HelperUi.round(context, x + 1, y + 1, width - 2, height - 2, Math.max(0, radius - 1), fill);
     }
 
@@ -46,8 +46,20 @@ public final class GuiTheme {
     public static final int ALLIANCE_CHAT = 0xFF62D8E8;
 
     /** A card's edge and the lines between its parts, in the window's navy. */
-    public static final int CARD_EDGE = HelperUi.CARD_EDGE;
-    public static final int SEPARATOR = 0xFF243048;
+    public static int CARD_EDGE;
+    public static int SEPARATOR;
+
+    static {
+        retheme();
+    }
+
+    /** Takes the palette's colours from the player's theme; called again whenever it changes. */
+    static void retheme() {
+        TEXT = HelperUi.TEXT;
+        MUTED = HelperUi.MUTED;
+        CARD_EDGE = HelperUi.CARD_EDGE;
+        SEPARATOR = Theme.navy(0xFF243048);
+    }
 
     private GuiTheme() {
     }
@@ -77,7 +89,7 @@ public final class GuiTheme {
 
     public static void progressBar(GuiGraphicsExtractor context, int x, int y, int width, int height, float fraction) {
         int radius = Math.min(2, height / 2);
-        HelperUi.round(context, x, y, width, height, radius, 0xFF1B2538);
+        HelperUi.round(context, x, y, width, height, radius, Theme.navy(0xFF1B2538));
         int filled = Math.round(Math.max(0f, Math.min(1f, fraction)) * (width - 2));
         if (filled > 0) {
             HelperUi.round(context, x + 1, y + 1, filled, height - 2, Math.max(0, radius - 1), ACCENT);

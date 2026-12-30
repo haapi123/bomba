@@ -135,7 +135,7 @@ final class FightsPanel {
         if (!open) {
             return;
         }
-        context.fill(x, y, x + width, y + height, 0xE60B0B10);
+        context.fill(x, y, x + width, y + height, Theme.navy(0xE60B0B10));
         FilterMenu.outline(context, x, y, width, height, BORDER);
 
         ScheduledFight detail = detailId == null ? null : watch.byId(detailId);
@@ -203,8 +203,8 @@ final class FightsPanel {
     private void drawCard(GuiGraphicsExtractor context, Font font, FightWatch watch, ScheduledFight fight,
                           Standings.Forecast forecast, long now, int left, int top, int cardWidth, int cardHeight,
                           boolean hovered) {
-        context.fill(left, top, left + cardWidth, top + cardHeight, hovered ? 0xFF24242E : 0xFF16161C);
-        FilterMenu.outline(context, left, top, cardWidth, cardHeight, hovered ? 0xFF8A8AA8 : 0xFF2C2C38);
+        context.fill(left, top, left + cardWidth, top + cardHeight, hovered ? Theme.navy(0xFF24242E) : Theme.navy(0xFF16161C));
+        FilterMenu.outline(context, left, top, cardWidth, cardHeight, hovered ? 0xFF8A8AA8 : Theme.navy(0xFF2C2C38));
         context.fill(left, top, left + 2, top + cardHeight, statusColor(fight, now));
 
         int tx = left + PAD + 1;
@@ -334,7 +334,7 @@ final class FightsPanel {
         Standings.Forecast forecast = standings.forecast(fight);
         if (forecast != null) {
             cy = stakes(context, font, standings, fight, forecast, tx, cy, textWidth);
-            context.fill(tx, cy, tx + textWidth, cy + 1, 0xFF33333F);
+            context.fill(tx, cy, tx + textWidth, cy + 1, Theme.navy(0xFF33333F));
             cy += 5;
         }
 
@@ -345,7 +345,7 @@ final class FightsPanel {
         cy += 4;
 
         // The ground: mutator, buff, bonus, what it makes.
-        context.fill(tx, cy, tx + textWidth, cy + 1, 0xFF33333F);
+        context.fill(tx, cy, tx + textWidth, cy + 1, Theme.navy(0xFF33333F));
         cy += 4;
         context.text(font, Component.translatable("betterloka.fights.territory").withStyle(ChatFormatting.BOLD),
                 tx, cy, GuiTheme.TEXT);

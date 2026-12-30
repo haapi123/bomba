@@ -186,7 +186,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
     // ---- a panel ----
 
     private void drawPanel(GuiGraphicsExtractor context, Corner corner, int x) {
-        MapStyle.card(context, x, PANEL_TOP, PANEL_W, PANEL_H, 0xFF2C2C38);
+        MapStyle.card(context, x, PANEL_TOP, PANEL_W, PANEL_H, Theme.navy(0xFF2C2C38));
         context.fill(x + 2, PANEL_TOP, x + PANEL_W - 2, PANEL_TOP + 2, corner.color);
         int bodyY = drawHeader(context, corner, x);
 
@@ -214,10 +214,10 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         if (corner.maxScroll() > 0) {
             // Fades where there is more, and the bar.
             if (shift > 0) {
-                context.fillGradient(x + 2, top + 1, x + PANEL_W - 2, top + 11, 0xE60D0D12, 0x000D0D12);
+                context.fillGradient(x + 2, top + 1, x + PANEL_W - 2, top + 11, Theme.navy(0xE60D0D12), Theme.navy(0x000D0D12));
             }
             if (shift < corner.maxScroll()) {
-                context.fillGradient(x + 2, bottom - 14, x + PANEL_W - 2, bottom, 0x000D0D12, 0xF00D0D12);
+                context.fillGradient(x + 2, bottom - 14, x + PANEL_W - 2, bottom, Theme.navy(0x000D0D12), Theme.navy(0xF00D0D12));
             }
             int barX = x + PANEL_W - PAD - BAR_W + 3;
             context.fill(barX, top + 3, barX + BAR_W, bottom - 3, 0x30FFFFFF);
@@ -316,8 +316,8 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
             disc(context, glowX, glowY, radius, (0x10 + ring * 0x07) << 24 | (corner.color & 0xFFFFFF));
         }
         int plinthY = skinY + SKIN_H - 3;
-        context.fill(glowX - 26, plinthY, glowX + 26, plinthY + 4, 0xFF4A4A5A);
-        context.fill(glowX - 22, plinthY + 4, glowX + 22, plinthY + 8, 0xFF33333F);
+        context.fill(glowX - 26, plinthY, glowX + 26, plinthY + 4, Theme.navy(0xFF4A4A5A));
+        context.fill(glowX - 22, plinthY + 4, glowX + 22, plinthY + 8, Theme.navy(0xFF33333F));
 
         if (corner.known()) {
             Duelists.Duelist loaded = corner.duelist();
@@ -582,7 +582,7 @@ public abstract class DuelScreen extends Screen implements LokaStyled {
         int barW = pip * kit + gap * (kit - 1);
         int px = x + (width - barW) / 2;
         for (int i = 0; i < kit; i++) {
-            int fill = i < left ? POT_RED : 0xFF33333D;
+            int fill = i < left ? POT_RED : Theme.navy(0xFF33333D);
             context.fill(px, y, px + pip, y + 6, fill);
             if (i < left) {
                 context.fill(px, y, px + pip, y + 1, 0x60FFFFFF);

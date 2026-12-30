@@ -3,11 +3,13 @@ package com.betterloka.gui;
 import com.betterloka.BetterLoka;
 import com.betterloka.BetterLokaClient;
 import com.betterloka.config.BetterLokaConfig;
+import com.betterloka.duel.DuelBind;
 import com.betterloka.helper.GuiScaleController;
 import com.betterloka.helper.ImportantPlaces;
 import com.betterloka.helper.ImportantWaypointsHud;
 import com.betterloka.helper.PlaceIcons;
 import com.betterloka.map.Continent;
+import com.betterloka.slotlock.SlotLock;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import net.minecraft.ChatFormatting;
@@ -40,7 +42,8 @@ import java.util.Map;
  *       switch its markers on or off. Every continent starts off.</li>
  *   <li><b>HUD &amp; view</b> — coordinates on screen, the key that moves them, and a separate GUI
  *       scale for containers.</li>
- *   <li><b>Duels</b> — the player's own statistics after a duel.</li>
+ *   <li><b>Duels</b> — the player's own statistics after a duel, and the sound when one is found.</li>
+ *   <li><b>Slot Lock</b> — the player's inventory as a picture, to mark the slots nothing may leave.</li>
  * </ul>
  *
  * <p>Nothing here sends anything to the server or changes what the world looks like: no key sends a
@@ -67,7 +70,8 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
     private enum Page {
         WAYPOINTS("waypoints", Items.FILLED_MAP),
         DISPLAY("display", Items.SPYGLASS),
-        DUELS("duels", Items.DIAMOND_SWORD);
+        DUELS("duels", Items.DIAMOND_SWORD),
+        SLOTS("slots", Items.CHEST);
 
         final String id;
         final ItemStack icon;
@@ -115,8 +119,12 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
     private final Screen parent;
     private Page page = lastPage;
     private ImportantPlaces.Region selected;
-    /** Waiting for the key that opens the coordinates' position screen. */
-    private boolean listening;
+    /** The key waiting to be given a new button, or {@code null}. */
+    private KeyMapping listening;
+    /** Where each inventory slot was drawn on the Slot Lock page, by its place in the inventory. */
+    private final Map<Integer, int[]> slotBoxes = new HashMap<>();
+    /** While slots are painted by dragging: whether they are being locked or let go. */
+    private Boolean painting;
 
     // The window, worked out in init.
     private int wx, wy, ww, wh, navWidth;
@@ -227,7 +235,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
                     Component.literal(here.displayName()).withStyle(ChatFormatting.GOLD));
             int w = this.font.width(where) + 22;
             int x = bx - 8 - w;
-            HelperUi.framed(context, x, by + 1, w, 14, 7, 0xFF141E30, 0xFF2B3A56);
+            HelperUi.framed(context, x, by + 1, w, 14, 7, Theme.navy(0xFF141E30), Theme.navy(0xFF2B3A56));
             pin(context, x + 9, by + 11, 0);
             context.text(this.font, where, x + 16, by + 4, HelperUi.MUTED);
         }
@@ -250,7 +258,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
             boolean chosen = p == page;
             boolean hover = hovered(x + 4, y, navWidth - 9, NAV_ROW);
             float t = ease("nav:" + p.id, chosen ? 1 : hover ? 0.5f : 0, 16);
-            HelperUi.round(context, x + 4, y, navWidth - 9, NAV_ROW, 4, HelperUi.mix(0x00000000, 0xFF1A2640, t));
+            HelperUi.round(context, x + 4, y, navWidth - 9, NAV_ROW, 4, HelperUi.mix(0x00000000, Theme.navy(0xFF1A2640), t));
             context.item(p.icon, x + 8, y + 3);
             if (navWidth > NAV_COMPACT) {
                 context.text(this.font, p.label(), x + 29, y + 7, HelperUi.mix(HelperUi.MUTED, HelperUi.TEXT, t));
@@ -274,7 +282,8 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         if (page != target) {
             page = target;
             lastPage = target;
-            listening = false;
+            listening = null;
+            painting = null;
         }
     }
 
@@ -395,7 +404,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         int ny = Math.min(cy + h / 2 - 4, seaBottom - 12);
         int nx = cx - nameW / 2;
         HelperUi.round(context, nx - 3, ny - 2, nameW + 6, 12, 5, HelperUi.alpha(0x0A1424, 0xC8));
-        HelperUi.round(context, nx, ny + 2, 4, 4, 2, on ? HelperUi.ON : 0xFF6A7488);
+        HelperUi.round(context, nx, ny + 2, 4, 4, 2, on ? HelperUi.ON : Theme.navy(0xFF6A7488));
         context.text(this.font, name, nx + 7, ny, HelperUi.mix(chosen ? HelperUi.GOLD_LIGHT : HelperUi.TEXT,
                 HelperUi.GOLD_LIGHT, lift), false);
         if (here) {
@@ -408,11 +417,11 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
     private static void pin(GuiGraphicsExtractor context, int x, int y, int size) {
         int r = size == 0 ? 3 : 4;
         int tip = size == 0 ? 3 : 5;
-        HelperUi.round(context, x - r, y - r * 2 - tip + 1, r * 2, r * 2, r, 0xFF3A2A0A);
+        HelperUi.round(context, x - r, y - r * 2 - tip + 1, r * 2, r * 2, r, Theme.gold(0xFF3A2A0A));
         HelperUi.round(context, x - r + 1, y - r * 2 - tip + 2, r * 2 - 2, r * 2 - 2, r - 1, HelperUi.GOLD);
         for (int i = 0; i < tip; i++) {
             int half = Math.max(0, (tip - i) * r / (tip + 1));
-            context.fill(x - half, y - tip + i, x + half + 1, y - tip + i + 1, i == tip - 1 ? 0xFF3A2A0A : HelperUi.GOLD);
+            context.fill(x - half, y - tip + i, x + half + 1, y - tip + i + 1, i == tip - 1 ? Theme.gold(0xFF3A2A0A) : HelperUi.GOLD);
         }
         context.fill(x - 1, y - r - tip - 1, x + 1, y - r - tip + 1, 0xFFFFF4D0);
     }
@@ -458,7 +467,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
 
         // Its markers' switch.
         int rowY = y + 44;
-        HelperUi.round(context, x + 6, rowY, w - 12, 20, 3, 0xFF0F1622);
+        HelperUi.round(context, x + 6, rowY, w - 12, 20, 3, Theme.navy(0xFF0F1622));
         Component markers = Component.translatable("betterloka.helper.island_markers");
         if (this.font.width(markers) > w - 26 - SWITCH_W) {
             markers = Component.translatable("betterloka.helper.island_markers_short");
@@ -482,7 +491,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         for (ImportantPlaces.Place place : places) {
             boolean hover = hovered(x + 4, py, w - 8, rowH - 1);
             if (hover) {
-                HelperUi.round(context, x + 4, py, w - 8, rowH - 1, 3, 0xFF1A2438);
+                HelperUi.round(context, x + 4, py, w - 8, rowH - 1, 3, Theme.navy(0xFF1A2438));
             }
             PlaceIcons.draw(context, place.icon(), x + 8, py + 3, 16);
             String name = Component.translatable(place.nameKey()).getString();
@@ -547,6 +556,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         int end = switch (page) {
             case DISPLAY -> drawDisplay(context, x, top, cardW);
             case DUELS -> drawDuels(context, x, top, cardW);
+            case SLOTS -> drawSlots(context, x, top, cardW);
             default -> top;
         };
         context.disableScissor();
@@ -571,7 +581,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
                 () -> this.minecraft.gui.setScreen(new CoordsHudPositionScreen(this)));
         y += h + GAP;
 
-        int keyW = listening ? 82 : 64;
+        int keyW = listening == BetterLokaClient.coordsPositionKey() ? 82 : 64;
         h = card(context, x, y, w, new ItemStack(Items.TRIPWIRE_HOOK), Component.translatable("betterloka.helper.coords_key_card"),
                 Component.translatable("betterloka.helper.coords_key_desc"), null, keyW, false);
         keyBox(context, x + w - 8 - keyW, y + (h - CONTROL_H) / 2, keyW, BetterLokaClient.coordsPositionKey());
@@ -606,7 +616,196 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
                 Component.translatable("betterloka.helper.page.duels"));
         y = duelCard(context, x, y, w, Items.WRITABLE_BOOK, "duel_stats", config().duelStats(),
                 () -> config().setDuelStats(!config().duelStats()));
-        return y - GAP;
+        boolean on = config().duelBindEnabled();
+        y = duelCard(context, x, y, w, Items.NOTE_BLOCK, "duel_bind", on, () -> {
+            config().setDuelBindEnabled(!config().duelBindEnabled());
+            if (!config().duelBindEnabled()) {
+                DuelBind.stop();
+            }
+        });
+
+        // Which sound, with a button to hear it, and how loud.
+        DuelBind.Sound sound = DuelBind.Sound.of(config().duelBindSound());
+        int soundW = Math.min(104, w / 3);
+        boolean playing = DuelBind.isPlaying();
+        Component hear = Component.translatable(playing ? "betterloka.duelbind.stop" : "betterloka.duelbind.play");
+        int hearW = Math.max(this.font.width(Component.translatable("betterloka.duelbind.stop")),
+                this.font.width(Component.translatable("betterloka.duelbind.play"))) + 12;
+        int h = card(context, x, y, w, new ItemStack(Items.MUSIC_DISC_CAT), Component.translatable("betterloka.duelbind.sound"),
+                Component.translatable("betterloka.duelbind.sound_desc"), null, soundW + 6 + hearW, !on);
+        int cy = y + (h - CONTROL_H) / 2;
+        picker(context, x + w - 8 - soundW, cy, soundW, sound.label(), on, () -> chooseSound(sound.step(-1)),
+                () -> chooseSound(sound.step(1)));
+        button(context, x + w - 8 - soundW - 6 - hearW, cy, hearW, CONTROL_H, hear, true, () -> {
+            if (DuelBind.isPlaying()) {
+                DuelBind.stop();
+            } else {
+                DuelBind.play(config());
+            }
+        });
+        y += h + GAP;
+
+        int pickerW = 58;
+        h = card(context, x, y, w, new ItemStack(Items.BELL), Component.translatable("betterloka.duelbind.volume"),
+                Component.translatable("betterloka.duelbind.volume_desc"), null, pickerW, !on);
+        picker(context, x + w - 8 - pickerW, y + (h - CONTROL_H) / 2, pickerW, config().duelBindVolume() + "%", on,
+                () -> config().setDuelBindVolume(config().duelBindVolume() - 10),
+                () -> config().setDuelBindVolume(config().duelBindVolume() + 10));
+        return y + h;
+    }
+
+    /** Chooses a sound and lets it be heard. */
+    private void chooseSound(DuelBind.Sound sound) {
+        config().setDuelBindSound(sound.id());
+        DuelBind.play(config());
+    }
+
+    // --- Slot Lock ---
+
+    private static final int SLOT = 18;
+
+    private int drawSlots(GuiGraphicsExtractor context, int x, int y, int w) {
+        slotBoxes.clear();
+        y += pageHeader(context, x, y, w, Component.translatable("betterloka.helper.nav.slots"),
+                Component.translatable("betterloka.helper.page.slots"));
+        boolean on = config().slotLockEnabled();
+        y = duelCard(context, x, y, w, Items.IRON_DOOR, "slot_lock", on, () -> config().setSlotLockEnabled(!config().slotLockEnabled()));
+
+        KeyMapping key = BetterLokaClient.slotLockKey();
+        int keyW = listening == key && key != null ? 82 : 64;
+        int h = card(context, x, y, w, new ItemStack(Items.TRIPWIRE_HOOK), Component.translatable("betterloka.slotlock.key_card"),
+                Component.translatable("betterloka.slotlock.key_desc"), null, keyW, !on);
+        keyBox(context, x + w - 8 - keyW, y + (h - CONTROL_H) / 2, keyW, key);
+        y += h + GAP;
+
+        y = drawInventory(context, x, y, w) + GAP;
+        return drawLockedItems(context, x, y, w);
+    }
+
+    /** The inventory as the game lays it out, to be clicked slot by slot or painted by dragging. */
+    private int drawInventory(GuiGraphicsExtractor context, int x, int y, int w) {
+        int gridW = SLOT + 8 + 9 * SLOT + 8 + SLOT;
+        boolean beside = w >= gridW + 24 + 110;
+        int sideW = beside ? w - gridW - 28 : w - 20;
+        Component hint = Component.translatable("betterloka.slotlock.hint");
+        List<FormattedCharSequence> lines = this.font.split(hint, sideW);
+        int h = 8 + 4 * SLOT + 4 + 8 + (beside ? 0 : lines.size() * 10 + 28);
+        h = Math.max(h, beside ? 8 + lines.size() * 10 + 34 : h);
+        HelperUi.framed(context, x, y, w, h, 4, HelperUi.CARD, HelperUi.CARD_EDGE);
+
+        int gx = x + 10;
+        int gy = y + 8;
+        for (int i = 0; i < 4; i++) {
+            slot(context, gx, gy + i * SLOT + (i == 3 ? 4 : 0), 39 - i);
+        }
+        int mx = gx + SLOT + 8;
+        for (int i = 0; i < 27; i++) {
+            slot(context, mx + i % 9 * SLOT, gy + i / 9 * SLOT, 9 + i);
+        }
+        for (int i = 0; i < 9; i++) {
+            slot(context, mx + i * SLOT, gy + 3 * SLOT + 4, i);
+        }
+        slot(context, mx + 9 * SLOT + 8, gy + 3 * SLOT + 4, SlotLock.OFFHAND);
+
+        int sx = beside ? gx + gridW + 10 : gx;
+        int sy = beside ? gy : gy + 4 * SLOT + 10;
+        for (FormattedCharSequence line : lines) {
+            context.text(this.font, line, sx, sy, HelperUi.MUTED);
+            sy += 10;
+        }
+        boolean any = config().lockedSlotCount() > 0 || !config().lockedItems().isEmpty();
+        if (any) {
+            Component clear = Component.translatable("betterloka.slotlock.clear");
+            int bw = Math.min(sideW, this.font.width(clear) + 14);
+            button(context, sx, y + h - CONTROL_H - 7, bw, CONTROL_H, clear, false, () -> config().clearLocks());
+        }
+        return y + h;
+    }
+
+    private void slot(GuiGraphicsExtractor context, int x, int y, int place) {
+        slotBoxes.put(place, new int[] {x, y});
+        boolean locked = config().slotLocked(place);
+        boolean hover = hovered(x, y, SLOT, SLOT);
+        float t = ease("slot:" + place, locked ? 1 : 0, 18);
+        context.fill(x, y, x + SLOT, y + SLOT, HelperUi.mix(HelperUi.CARD_EDGE, HelperUi.GOLD, t));
+        context.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1,
+                HelperUi.mix(HelperUi.ICON_TILE, HelperUi.mix(HelperUi.ICON_TILE, HelperUi.GOLD, 0.25f), t));
+        ItemStack stack = this.minecraft.player == null ? ItemStack.EMPTY
+                : this.minecraft.player.getInventory().getItem(place);
+        if (!stack.isEmpty()) {
+            context.item(stack, x + 1, y + 1);
+            context.itemDecorations(this.font, stack, x + 1, y + 1);
+        } else if (place >= 36) {
+            Identifier outline = Identifier.withDefaultNamespace("container/slot/" + switch (place) {
+                case 39 -> "helmet";
+                case 38 -> "chestplate";
+                case 37 -> "leggings";
+                case 36 -> "boots";
+                default -> "shield";
+            });
+            context.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, outline, x + 1, y + 1, 16, 16);
+        }
+        if (hover) {
+            context.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, 0x40FFFFFF);
+        }
+        if (locked) {
+            SlotLock.padlock(context, x, y, HelperUi.GOLD);
+        } else if (SlotLock.isItemLocked(stack)) {
+            SlotLock.padlock(context, x, y, SlotLock.ITEM_COLOR);
+        }
+        hit(x, y, SLOT, SLOT, () -> {
+            painting = !config().slotLocked(place);
+            config().setSlotLocked(place, painting);
+        });
+    }
+
+    /** What has been locked with the key, each with a way to let it go. */
+    private int drawLockedItems(GuiGraphicsExtractor context, int x, int y, int w) {
+        List<BetterLokaConfig.LockedItem> items = config().lockedItems();
+        int h = 24 + (items.isEmpty() ? 12 : items.size() * 20);
+        HelperUi.framed(context, x, y, w, h, 4, HelperUi.CARD, HelperUi.CARD_EDGE);
+        context.text(this.font, Component.translatable("betterloka.slotlock.items", items.size()).withStyle(ChatFormatting.BOLD),
+                x + 10, y + 8, HelperUi.TEXT);
+        int ly = y + 22;
+        if (items.isEmpty()) {
+            context.text(this.font, this.font.plainSubstrByWidth(
+                    Component.translatable("betterloka.slotlock.no_items").getString(), w - 20), x + 10, ly, HelperUi.MUTED);
+            return y + h;
+        }
+        for (BetterLokaConfig.LockedItem item : List.copyOf(items)) {
+            ItemStack icon = SlotLock.icon(item);
+            context.item(icon, x + 10, ly);
+            SlotLock.padlock(context, x + 9, ly - 1, SlotLock.ITEM_COLOR);
+            context.text(this.font, this.font.plainSubstrByWidth(String.valueOf(item.name()), w - 62), x + 32, ly + 4, HelperUi.TEXT);
+            int bx = x + w - 10 - 16;
+            boolean hover = hovered(bx, ly, 16, 16);
+            float t = ease("unlock:" + item.key(), hover ? 1 : 0, 18);
+            HelperUi.round(context, bx, ly, 16, 16, 3, HelperUi.mix(HelperUi.ICON_TILE, 0xFFB3423F, t));
+            context.centeredText(this.font, "×", bx + 9, ly + 4, HelperUi.mix(HelperUi.MUTED, 0xFFFFFFFF, t));
+            hit(bx, ly, 16, 16, () -> config().unlockItem(item.key()));
+            ly += 20;
+        }
+        return y + h;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent click, double dragX, double dragY) {
+        if (painting != null && page == Page.SLOTS) {
+            slotBoxes.forEach((place, at) -> {
+                if (click.x() >= at[0] && click.x() < at[0] + SLOT && click.y() >= at[1] && click.y() < at[1] + SLOT
+                        && click.y() >= wy + HEADER + PAD && click.y() < wy + wh - PAD && config().slotLocked(place) != painting) {
+                    config().setSlotLocked(place, painting);
+                }
+            });
+            return true;
+        }
+        return super.mouseDragged(click, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent click) {
+        painting = null;
+        return super.mouseReleased(click);
     }
 
     private int duelCard(GuiGraphicsExtractor context, int x, int y, int w, net.minecraft.world.item.Item icon,
@@ -653,7 +852,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
             int bx = x + 36 + this.font.width(name) + 5;
             int by = y + 7;
             boolean onTip = hovered(bx, by, 10, 10);
-            HelperUi.round(context, bx, by, 10, 10, 5, onTip ? 0xFF3A4C70 : 0xFF243049);
+            HelperUi.round(context, bx, by, 10, 10, 5, onTip ? Theme.navy(0xFF3A4C70) : Theme.navy(0xFF243049));
             context.centeredText(this.font, "?", bx + 5, by + 1, onTip ? HelperUi.TEXT : HelperUi.MUTED);
             if (onTip) {
                 context.setTooltipForNextFrame(this.font, this.font.split(tip, 220), mouseX, mouseY);
@@ -696,18 +895,18 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
                         Runnable action) {
         boolean hover = hovered(x, y, w, h);
         float t = ease("button:" + label.getString() + x, hover ? 1 : 0, 16);
-        int fill = primary ? HelperUi.mix(0xFF23406A, 0xFF2E5590, t) : HelperUi.mix(0xFF1C2638, 0xFF263450, t);
-        int edge = primary ? HelperUi.mix(0xFF3A609A, 0xFF5A86C8, t) : HelperUi.mix(0xFF2C3A56, 0xFF40527A, t);
+        int fill = primary ? HelperUi.mix(0xFF23406A, 0xFF2E5590, t) : HelperUi.mix(Theme.navy(0xFF1C2638), Theme.navy(0xFF263450), t);
+        int edge = primary ? HelperUi.mix(0xFF3A609A, 0xFF5A86C8, t) : HelperUi.mix(Theme.navy(0xFF2C3A56), Theme.navy(0xFF40527A), t);
         HelperUi.framed(context, x, y, w, h, 3, fill, edge);
         String text = this.font.plainSubstrByWidth(label.getString(), w - 6);
-        context.centeredText(this.font, text, x + w / 2, y + (h - 8) / 2, HelperUi.mix(0xFFD8E0EE, 0xFFFFFFFF, t));
+        context.centeredText(this.font, text, x + w / 2, y + (h - 8) / 2, HelperUi.mix(Theme.ink(0xFFD8E0EE), 0xFFFFFFFF, t));
         hit(x, y, w, h, action);
     }
 
     /** A value with an arrow either side: the left one steps back, the right one forward. */
     private void picker(GuiGraphicsExtractor context, int x, int y, int w, String value, boolean enabled,
                         Runnable back, Runnable forward) {
-        HelperUi.framed(context, x, y, w, CONTROL_H, 3, enabled ? 0xFF1C2638 : 0xFF151C2A, 0xFF2C3A56);
+        HelperUi.framed(context, x, y, w, CONTROL_H, 3, enabled ? Theme.navy(0xFF1C2638) : Theme.navy(0xFF151C2A), Theme.navy(0xFF2C3A56));
         int half = w / 2;
         boolean left = enabled && hovered(x, y, half, CONTROL_H);
         boolean right = enabled && hovered(x + half, y, w - half, CONTROL_H);
@@ -723,11 +922,11 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
 
     /** A key's name in a box; a click waits for the next key pressed, Esc clears it. */
     private void keyBox(GuiGraphicsExtractor context, int x, int y, int w, KeyMapping key) {
-        boolean waiting = listening;
+        boolean waiting = key != null && listening == key;
         boolean hover = hovered(x, y, w, CONTROL_H);
         float pulse = waiting ? 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 160.0) : 0;
-        int edge = waiting ? HelperUi.mix(0xFF8A6A20, HelperUi.GOLD, pulse) : hover ? 0xFF40527A : 0xFF2C3A56;
-        HelperUi.framed(context, x, y, w, CONTROL_H, 3, 0xFF101724, edge);
+        int edge = waiting ? HelperUi.mix(Theme.gold(0xFF8A6A20), HelperUi.GOLD, pulse) : hover ? Theme.navy(0xFF40527A) : Theme.navy(0xFF2C3A56);
+        HelperUi.framed(context, x, y, w, CONTROL_H, 3, Theme.navy(0xFF101724), edge);
         String text;
         int color;
         if (waiting) {
@@ -741,7 +940,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
             color = 0xFF7FD8FF;
         }
         context.centeredText(this.font, this.font.plainSubstrByWidth(text, w - 6), x + w / 2, y + 4, color);
-        hit(x, y, w, CONTROL_H, () -> listening = !waiting);
+        hit(x, y, w, CONTROL_H, () -> listening = waiting ? null : key);
     }
 
     private void scrollbar(GuiGraphicsExtractor context, int x, int y, int view, int scroll, int total) {
@@ -821,17 +1020,17 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit hit = hits.get(i);
                 if (hit.contains(click.x(), click.y())) {
-                    boolean before = listening;
+                    KeyMapping before = listening;
                     hit.action().run();
                     // A click anywhere but the key box gives up waiting for a key.
-                    if (before && listening) {
-                        listening = false;
+                    if (before != null && listening == before) {
+                        listening = null;
                     }
                     this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                     return true;
                 }
             }
-            listening = false;
+            listening = null;
         }
         return super.mouseClicked(click, doubled);
     }
@@ -854,15 +1053,12 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
 
     @Override
     public boolean keyPressed(KeyEvent input) {
-        if (listening) {
-            KeyMapping key = BetterLokaClient.coordsPositionKey();
-            listening = false;
-            if (key != null) {
-                // Escape clears it; the screen can still be opened from its button.
-                key.setKey(input.key() == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(input));
-                KeyMapping.resetMapping();
-                this.minecraft.options.save();
-            }
+        if (listening != null) {
+            // Escape clears it.
+            listening.setKey(input.key() == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(input));
+            listening = null;
+            KeyMapping.resetMapping();
+            this.minecraft.options.save();
             return true;
         }
         // Up and down move between the sections.
@@ -877,7 +1073,8 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
 
     @Override
     public void onClose() {
-        listening = false;
+        listening = null;
+        com.betterloka.duel.DuelBind.stop();
         this.minecraft.gui.setScreen(parent);
     }
 

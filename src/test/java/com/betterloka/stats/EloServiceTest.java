@@ -43,6 +43,13 @@ class EloServiceTest {
     }
 
     @Test
+    void theTopIsTheHighestRatedFirst() {
+        EloService service = withBoard(Set.of());
+        assertEquals(java.util.List.of("Alpha", "Hidden"),
+                service.top(2).stream().map(EloService.Entry::name).toList());
+    }
+
+    @Test
     void theHideHashIsTheSitesOwn() {
         // Worked by hand from the site's h32: FNV-1a, 32 bits, over the UUID's text.
         assertEquals("0ddc2193", EloService.h32("033b87b3-8142-450e-aa0e-0e866ca86133"));

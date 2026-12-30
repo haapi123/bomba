@@ -4,9 +4,11 @@ BetterLoka is a free client-side Fabric mod for Loka made by players (not by Lok
 
 ## BetterLoka modules
 - Player Finder: a player's stats (kills, deaths, K/D, conquest record, Conquest Elo from loka-elo.pages.dev, town, rank) on a stand with their 3D skin. Your own ranked 1v1 record shows on your own profile only.
+- Leaderboard (the gold banner at the top of the menu): the top 20 of ranked potion 1v1, Conquest kills this month, charges taken this month and RIVI kills, with 3D skins for the top three. Elo opens loka-elo.pages.dev in the browser.
+- Colours (bottom of the menu): ready-made palettes or your own background, accent and text colour, and window opacity.
 - Loka Map: the territories map with live fights; "Town info" opens a town's page (level, members, war window, territories).
 - Loka Market: every market offer, searchable by category, with each item's price history.
-- Loka Helper: coordinates on screen (off by default), Important Waypoints per continent, a separate GUI scale for inventories, and your own statistics after a duel (never your opponent's: Loka's staff allow only your own). You join a duel yourself, with Loka's own button.
+- Loka Helper: coordinates on screen (off by default), Important Waypoints per continent, a separate GUI scale for inventories, Slot Lock (K locks the held item; the Slot Lock page locks inventory slots, so nothing locked can be dropped or put in a chest or shulker), Duels Bind (a sound when a duel is found: Default or Faceit Song), and your own statistics after a duel (never your opponent's: Loka's staff allow only your own). You join a duel yourself, with Loka's own button.
 - Loka Grinder: shulker, glowstone and shrine timers, which you start yourself (nothing starts them for you), and loot statistics for each Nether shrine.
 - Translator: translates chat.
 - Town Logger: notes when towns change.

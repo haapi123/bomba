@@ -8,23 +8,49 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  */
 public final class HelperUi {
     // The window's palette: a deep navy, as the BetterLoka logo's sea, with its gold for what is chosen.
-    public static final int WINDOW = 0xF20D131F;
-    public static final int WINDOW_EDGE = 0xFF27344E;
-    public static final int HEADER_TOP = 0xFF16233A;
-    public static final int HEADER_BOTTOM = 0xFF0F1828;
-    public static final int SIDEBAR = 0xFF0A1019;
-    public static final int CARD = 0xFF131B2A;
-    public static final int CARD_HOVER = 0xFF172134;
-    public static final int CARD_EDGE = 0xFF212C42;
-    public static final int CARD_EDGE_HOVER = 0xFF34435F;
-    public static final int ICON_TILE = 0xFF1B2538;
-    public static final int GOLD = 0xFFF2BE4E;
-    public static final int GOLD_LIGHT = 0xFFFFE29A;
+    public static int WINDOW;
+    public static int WINDOW_EDGE;
+    public static int HEADER_TOP;
+    public static int HEADER_BOTTOM;
+    public static int SIDEBAR;
+    public static int CARD;
+    public static int CARD_HOVER;
+    public static int CARD_EDGE;
+    public static int CARD_EDGE_HOVER;
+    public static int ICON_TILE;
+    public static int GOLD;
+    public static int GOLD_LIGHT;
     public static final int ON = 0xFF33B36B;
-    public static final int OFF = 0xFF39425A;
-    public static final int TEXT = 0xFFF0F3F8;
-    public static final int MUTED = 0xFF8C97AD;
-    public static final int FAINT = 0xFF5C6780;
+    public static int OFF;
+    public static int TEXT;
+    public static int MUTED;
+    public static int FAINT;
+
+    static {
+        retheme();
+    }
+
+    /** Takes the palette's colours from the player's theme; called again whenever it changes. */
+    static void retheme() {
+        WINDOW = Theme.window();
+        WINDOW_EDGE = Theme.navy(0xFF27344E);
+        HEADER_TOP = Theme.navy(0xFF16233A);
+        HEADER_BOTTOM = Theme.navy(0xFF0F1828);
+        SIDEBAR = Theme.navy(0xFF0A1019);
+        CARD = Theme.navy(0xFF131B2A);
+        CARD_HOVER = Theme.navy(0xFF172134);
+        CARD_EDGE = Theme.navy(0xFF212C42);
+        CARD_EDGE_HOVER = Theme.navy(0xFF34435F);
+        ICON_TILE = Theme.navy(0xFF1B2538);
+        GOLD = Theme.gold(0xFFF2BE4E);
+        GOLD_LIGHT = Theme.gold(0xFFFFE29A);
+        OFF = Theme.navy(0xFF39425A);
+        TEXT = Theme.ink(0xFFF0F3F8);
+        MUTED = Theme.ink(0xFF8C97AD);
+        FAINT = Theme.ink(0xFF5C6780);
+        HUD_FILL = Theme.navy(0xB80D131F);
+        HUD_EDGE = Theme.navy(0xC0304060);
+    }
 
     private HelperUi() {
     }
@@ -132,14 +158,14 @@ public final class HelperUi {
         int fill;
         int edge;
         if (!active) {
-            fill = 0xFF141B28;
-            edge = 0xFF222C40;
+            fill = Theme.navy(0xFF141B28);
+            edge = Theme.navy(0xFF222C40);
         } else if (chosen) {
-            fill = mix(0xFF2A2716, 0xFF3A3318, hover);
-            edge = mix(0xFFB8913A, GOLD, hover);
+            fill = mix(Theme.gold(0xFF2A2716), Theme.gold(0xFF3A3318), hover);
+            edge = mix(Theme.gold(0xFFB8913A), GOLD, hover);
         } else {
-            fill = mix(0xFF1C2638, 0xFF283652, hover);
-            edge = mix(0xFF2E3C58, 0xFF4A5E88, hover);
+            fill = mix(Theme.navy(0xFF1C2638), Theme.navy(0xFF283652), hover);
+            edge = mix(Theme.navy(0xFF2E3C58), Theme.navy(0xFF4A5E88), hover);
         }
         round(context, x, y + 1, width, height, radius, 0x40000000);
         framed(context, x, y, width, height, radius, fill, edge);
@@ -155,8 +181,8 @@ public final class HelperUi {
     /** A text box: darker than the window, its edge gold while it is being typed in. */
     public static void field(GuiGraphicsExtractor context, int x, int y, int width, int height, boolean focused,
                              boolean active) {
-        int edge = focused ? 0xFFC9A04A : active ? 0xFF2E3C58 : 0xFF222C40;
-        framed(context, x, y, width, height, 3, active ? 0xFF0B111C : 0xFF0E141F, edge);
+        int edge = focused ? Theme.gold(0xFFC9A04A) : active ? Theme.navy(0xFF2E3C58) : Theme.navy(0xFF222C40);
+        framed(context, x, y, width, height, 3, active ? Theme.navy(0xFF0B111C) : Theme.navy(0xFF0E141F), edge);
         if (focused) {
             context.fill(x + 3, y + height - 2, x + width - 3, y + height - 1, alpha(GOLD, 0x60));
         }
@@ -165,8 +191,8 @@ public final class HelperUi {
     // --- on the game's screen, over the world ---
 
     /** Fill and edge of a box drawn over the world: the window's navy, see-through enough to play past. */
-    public static final int HUD_FILL = 0xB80D131F;
-    public static final int HUD_EDGE = 0xC0304060;
+    public static int HUD_FILL;
+    public static int HUD_EDGE;
 
     /** A box over the world, with {@code accent} (if not 0) as a short bar down its left side. */
     public static void hudPanel(GuiGraphicsExtractor context, int x, int y, int width, int height, int accent) {

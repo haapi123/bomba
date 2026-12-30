@@ -123,6 +123,38 @@ public final class BetterLokaConfig {
     /** The town or alliance last worked out in the Loka Calculator; empty until one is. */
     private String calculatorTown = "";
 
+    // --- Slot Lock ---
+
+    /** Whether locks are in force at all; nothing is locked until the player locks it. */
+    private boolean slotLockEnabled = true;
+    /** Inventory slots locked by their place: 0–8 the hotbar, 9–35 the rest, 36–39 armour, 40 the offhand. */
+    private java.util.List<Integer> lockedSlots = new java.util.ArrayList<>();
+    /** Items locked wherever they are. */
+    private java.util.List<LockedItem> lockedItems = new java.util.ArrayList<>();
+
+    /**
+     * An item the player has locked.
+     *
+     * @param key  what tells it from other items; see {@code com.betterloka.slotlock.ItemKey}
+     * @param item its id, for its picture in the list
+     * @param name what it was called when it was locked
+     */
+    public record LockedItem(String key, String item, String name) {
+    }
+
+    // --- Duels Bind ---
+
+    /** Whether a sound plays when a duel is found, which one, and how loud in percent. */
+    private boolean duelBindEnabled = true;
+    private String duelBindSound = "default";
+    private int duelBindVolume = 80;
+
+    // --- the mod's colours; see com.betterloka.gui.Theme ---
+
+    private String themeBackground = "#0D131F";
+    private String themeAccent = "#F2BE4E";
+    private String themeText = "#F0F3F8";
+    private int themeOpacity = 95;
 
     private transient Path file;
 
@@ -173,6 +205,117 @@ public final class BetterLokaConfig {
         } catch (IOException e) {
             BetterLoka.LOGGER.warn("Could not save the BetterLoka config", e);
         }
+    }
+
+    public boolean slotLockEnabled() {
+        return slotLockEnabled;
+    }
+
+    public void setSlotLockEnabled(boolean slotLockEnabled) {
+        this.slotLockEnabled = slotLockEnabled;
+        save();
+    }
+
+    public boolean slotLocked(int slot) {
+        return lockedSlots != null && lockedSlots.contains(slot);
+    }
+
+    public void setSlotLocked(int slot, boolean locked) {
+        if (lockedSlots == null) {
+            lockedSlots = new java.util.ArrayList<>();
+        }
+        lockedSlots.remove(Integer.valueOf(slot));
+        if (locked) {
+            lockedSlots.add(slot);
+        }
+        save();
+    }
+
+    public int lockedSlotCount() {
+        return lockedSlots == null ? 0 : lockedSlots.size();
+    }
+
+    public java.util.List<LockedItem> lockedItems() {
+        return lockedItems == null ? java.util.List.of() : java.util.Collections.unmodifiableList(lockedItems);
+    }
+
+    public void lockItem(LockedItem item) {
+        unlockItem(item.key());
+        lockedItems.add(item);
+        save();
+    }
+
+    /** @return whether it was locked */
+    public boolean unlockItem(String key) {
+        if (lockedItems == null) {
+            lockedItems = new java.util.ArrayList<>();
+        }
+        boolean removed = lockedItems.removeIf(item -> item == null || item.key() == null || item.key().equals(key));
+        if (removed) {
+            save();
+        }
+        return removed;
+    }
+
+    /** Takes every lock off, slots and items. */
+    public void clearLocks() {
+        lockedSlots = new java.util.ArrayList<>();
+        lockedItems = new java.util.ArrayList<>();
+        save();
+    }
+
+    public boolean duelBindEnabled() {
+        return duelBindEnabled;
+    }
+
+    public void setDuelBindEnabled(boolean duelBindEnabled) {
+        this.duelBindEnabled = duelBindEnabled;
+        save();
+    }
+
+    public String duelBindSound() {
+        return duelBindSound == null ? "default" : duelBindSound;
+    }
+
+    public void setDuelBindSound(String duelBindSound) {
+        this.duelBindSound = duelBindSound;
+        save();
+    }
+
+    /** 10 to 100, in percent. */
+    public int duelBindVolume() {
+        return Math.max(10, Math.min(100, duelBindVolume));
+    }
+
+    public void setDuelBindVolume(int percent) {
+        this.duelBindVolume = Math.max(10, Math.min(100, percent));
+        save();
+    }
+
+    /** The mod's colours; one that cannot be read is the original. */
+    public com.betterloka.gui.Theme.Palette theme() {
+        return new com.betterloka.gui.Theme.Palette(colour(themeBackground, com.betterloka.gui.Theme.NAVY),
+                colour(themeAccent, com.betterloka.gui.Theme.GOLD), colour(themeText, com.betterloka.gui.Theme.INK),
+                themeOpacity).readable();
+    }
+
+    /** Puts the colours on without writing them, for while a slider is being dragged. */
+    public void previewTheme(com.betterloka.gui.Theme.Palette palette) {
+        themeBackground = com.betterloka.gui.Theme.hex(palette.background());
+        themeAccent = com.betterloka.gui.Theme.hex(palette.accent());
+        themeText = com.betterloka.gui.Theme.hex(palette.text());
+        themeOpacity = palette.opacity();
+        com.betterloka.gui.Theme.set(palette);
+    }
+
+    public void setTheme(com.betterloka.gui.Theme.Palette palette) {
+        previewTheme(palette);
+        save();
+    }
+
+    private static int colour(String hex, int fallback) {
+        int parsed = com.betterloka.gui.Theme.parse(hex);
+        return parsed < 0 ? fallback : parsed;
     }
 
     public boolean shrineWaypointsEnabled() {

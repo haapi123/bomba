@@ -139,7 +139,7 @@ public class ImportantWaypointsScreen extends Screen implements LokaStyled {
         List<ImportantPlaces.Place> places = ImportantPlaces.on(region);
         boolean on = BetterLokaClient.config().importantRegionEnabled(region);
         int height = HEADER_HEIGHT + places.size() * ROW_HEIGHT + 4;
-        MapStyle.card(context, x, y, width, height, on ? 0xFF5FD37A : 0xFF2C2C38);
+        MapStyle.card(context, x, y, width, height, on ? 0xFF5FD37A : Theme.navy(0xFF2C2C38));
 
         // The continent, a note when the player is on it, and its switch.
         context.text(this.font, Component.literal(region.displayName()).withStyle(ChatFormatting.BOLD),
@@ -157,7 +157,7 @@ public class ImportantWaypointsScreen extends Screen implements LokaStyled {
         drawSwitch(context, toggleX, toggleY, on, hovered);
         toggleBounds.add(new int[]{toggleX, toggleY, TOGGLE_WIDTH, TOGGLE_HEIGHT});
         toggleRegions.add(region);
-        context.fill(x + 6, y + HEADER_HEIGHT - 2, x + width - 6, y + HEADER_HEIGHT - 1, 0xFF33333F);
+        context.fill(x + 6, y + HEADER_HEIGHT - 2, x + width - 6, y + HEADER_HEIGHT - 1, Theme.navy(0xFF33333F));
 
         // Its places, each with the picture its marker carries.
         int rowY = y + HEADER_HEIGHT;
@@ -174,7 +174,7 @@ public class ImportantWaypointsScreen extends Screen implements LokaStyled {
 
     /** A sliding switch: green and to the right when on. */
     private void drawSwitch(GuiGraphicsExtractor context, int x, int y, boolean on, boolean hovered) {
-        int track = on ? 0xFF2E7D45 : 0xFF3A3A46;
+        int track = on ? 0xFF2E7D45 : Theme.navy(0xFF3A3A46);
         context.fill(x + 1, y, x + TOGGLE_WIDTH - 1, y + TOGGLE_HEIGHT, track);
         context.fill(x, y + 1, x + TOGGLE_WIDTH, y + TOGGLE_HEIGHT - 1, track);
         if (hovered) {

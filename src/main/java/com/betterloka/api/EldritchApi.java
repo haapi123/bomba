@@ -221,6 +221,71 @@ public final class EldritchApi {
                 intOf(line, "closeCalls"));
     }
 
+    /** A row of the site's list of every fight, newest first: its page, and the day it was on. */
+    public record FightRow(String id, int month, int day) {
+    }
+
+    private static final Pattern LIST_ROW = Pattern.compile("<tr>(.*?)</tr>", Pattern.DOTALL);
+    private static final Pattern LIST_DATE = Pattern.compile("<h4[^>]*title=[^>]*>\\s*(\\d{1,2})/(\\d{1,2})\\s*</h4>");
+
+    /** One page of the list of every fight, 1 the newest; empty past the last. */
+    public List<FightRow> fetchFightList(int page) throws ApiException {
+        return parseFightList(transport.getCompressed(BASE_URL + "/fightlist?page=" + page, true));
+    }
+
+    static List<FightRow> parseFightList(String html) {
+        List<FightRow> rows = new ArrayList<>();
+        Matcher row = LIST_ROW.matcher(html);
+        while (row.find()) {
+            Matcher id = ROW_FIGHT_ID.matcher(row.group(1));
+            Matcher date = LIST_DATE.matcher(row.group(1));
+            if (id.find() && date.find()) {
+                rows.add(new FightRow(id.group(1), Integer.parseInt(date.group(1)), Integer.parseInt(date.group(2))));
+            }
+        }
+        return List.copyOf(rows);
+    }
+
+    /** How many charges one player took in one fight. */
+    public record Charges(String uuid, String name, int taken) {
+    }
+
+    /**
+     * Who took how many charges in a fight; players who took none are in it with 0, so a fight can be
+     * told from one the page had nothing on.
+     */
+    public List<Charges> fetchCharges(String fightId) throws ApiException {
+        return parseCharges(transport.getCompressed(BASE_URL + "/fight?id=" + encode(fightId), true));
+    }
+
+    static List<Charges> parseCharges(String html) throws ApiException {
+        JsonObject fight = extractFightData(html);
+        if (fight == null) {
+            throw new ApiException("No fight data on the EldritchBot page", false);
+        }
+        List<Charges> out = new ArrayList<>();
+        for (String side : new String[] {"attackers", "defenders"}) {
+            JsonElement players = fight.get(side);
+            JsonElement array = players != null && players.isJsonObject() ? players.getAsJsonObject().get("players") : null;
+            if (array == null || !array.isJsonArray()) {
+                continue;
+            }
+            for (JsonElement element : array.getAsJsonArray()) {
+                if (!element.isJsonObject()) {
+                    continue;
+                }
+                JsonObject player = element.getAsJsonObject();
+                String uuid = stringOf(player, "uuid");
+                JsonElement charges = player.get("charges");
+                if (uuid != null) {
+                    out.add(new Charges(uuid, stringOf(player, "name"),
+                            charges != null && charges.isJsonArray() ? charges.getAsJsonArray().size() : 0));
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** One player killing another, once. */
     public record Kill(String killer, String victim) {
     }

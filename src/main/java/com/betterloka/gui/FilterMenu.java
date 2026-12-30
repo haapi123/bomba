@@ -94,12 +94,12 @@ final class FilterMenu {
         int top = y + HEIGHT + 1;
         int height = values.length * OPTION_HEIGHT + 4;
         HelperUi.round(context, x - 1, top + 2, width + 2, height, 4, 0x60000000);
-        HelperUi.framed(context, x, top, width, height, 4, 0xF8121A29, 0xFF34435F);
+        HelperUi.framed(context, x, top, width, height, 4, Theme.navy(0xF8121A29), Theme.navy(0xFF34435F));
         for (int i = 0; i < values.length; i++) {
             int rowY = top + 2 + i * OPTION_HEIGHT;
             boolean hovered = inside(mouseX, mouseY, x, rowY, width, OPTION_HEIGHT);
             if (hovered) {
-                HelperUi.round(context, x + 2, rowY, width - 4, OPTION_HEIGHT, 3, 0xFF1F2B44);
+                HelperUi.round(context, x + 2, rowY, width - 4, OPTION_HEIGHT, 3, Theme.navy(0xFF1F2B44));
             }
             boolean chosen = values[i] == sort;
             if (chosen) {
