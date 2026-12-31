@@ -292,7 +292,8 @@ clock, as in the mod; months gone by stay in the database.
 | `loka_counted` | the battles and fights already added up, so none is added twice |
 | `loka_progress` | how far the reading has got |
 
-A battle is marked counted in the same transaction that adds it up, so a crash or restart at any
+A fight whose EldritchBot page cannot be read, or that was just fought and has nobody on it yet, is
+tried again every round for three hours. A battle is marked counted in the same transaction that adds it up, so a crash or restart at any
 moment neither loses nor doubles one. To count everything again from nothing, stop the server, drop
 the five tables and start it.
 

@@ -53,7 +53,7 @@ final class LeaderboardCollector {
 
     /** Fight pages in a row that cannot be read after which the site is left alone until the next round. */
     private static final int GIVE_UP = 4;
-    /** How long a fight whose page has nothing on it is looked at again before it is taken to have been empty. */
+    /** How long such a fight is tried again before it is taken to have been empty. */
     private static final long UNREAD_MILLIS = TimeUnit.HOURS.toMillis(3);
 
     private static final String BATTLES_PAGE = "battles_page";
@@ -108,9 +108,13 @@ final class LeaderboardCollector {
     /** How long to wait between two requests of a long read. */
     private final long paceMillis;
     private final Map<String, Long> progress = new HashMap<>();
+    /** A fight on the list: the month it counts for, and whether it is of today or yesterday. */
+    private record Fight(String month, boolean recent) {
+    }
+
     /** Fights listed but not read yet, once this run has listed them all; {@code null} before that. */
-    private Map<String, String> left;
-    /** Fights whose page had nothing on it, and when that was first seen. */
+    private Map<String, Fight> left;
+    /** Fights whose page could not be read or, just fought, had nobody on it; and when that was first seen. */
     private final Map<String, Long> unread = new HashMap<>();
     /** Players Loka has no name for, not asked about again until the server is restarted. */
     private final Set<String> nameless = new HashSet<>();
@@ -323,18 +327,20 @@ final class LeaderboardCollector {
         boolean wantLast = store.begun(LeaderboardStore.CHARGES, last);
         boolean whole = left != null || progress.getOrDefault(CHARGES_WHOLE, 0L) == 1;
 
-        Map<String, String> missing = new LinkedHashMap<>();
+        Map<String, Fight> missing = new LinkedHashMap<>();
         int listed = 0;
         for (int page = 1; page <= MAX_LIST_PAGES; page++) {
             List<EldritchApi.FightRow> rows = source.fights(page);
-            Map<String, String> wanted = new LinkedHashMap<>();
+            Map<String, Fight> wanted = new LinkedHashMap<>();
             boolean older = rows.isEmpty();
             for (EldritchApi.FightRow row : rows) {
+                boolean recent = row.month() == today.getMonthValue() && row.day() >= today.getDayOfMonth() - 1
+                        || row.month() == before.getMonthValue() && row.day() == before.getDayOfMonth() && today.getDayOfMonth() == 1;
                 if (row.month() == today.getMonthValue()) {
-                    wanted.put(row.id(), month);
+                    wanted.put(row.id(), new Fight(month, recent));
                     listed++;
                 } else if (row.month() == before.getMonthValue() && wantLast) {
-                    wanted.put(row.id(), last);
+                    wanted.put(row.id(), new Fight(last, recent));
                 } else if (row.month() != today.getMonthValue() % 12 + 1) {
                     // Not next month's either, which another clock may be in already: older than what is wanted.
                     older = true;
@@ -367,23 +373,29 @@ final class LeaderboardCollector {
         chargesRead = chargesTotal - missing.size();
         int read = 0;
         int failures = 0;
-        for (Map.Entry<String, String> fight : List.copyOf(missing.entrySet())) {
+        String failed = null;
+        for (Map.Entry<String, Fight> fight : List.copyOf(missing.entrySet())) {
             Thread.sleep(paceMillis);
             List<LeaderboardStore.Taken> players;
+            boolean unsure;
             try {
                 players = players(source.charges(fight.getKey()));
                 failures = 0;
+                // Some fights never had anybody on their page; one just fought may still get them.
+                unsure = players.isEmpty() && fight.getValue().recent();
             } catch (ApiException e) {
+                failed = e.getMessage();
                 if (++failures >= GIVE_UP) {
                     throw e;
                 }
                 players = List.of();
+                unsure = true;
             }
-            if (players.isEmpty() && clock.millis() - unread.computeIfAbsent(fight.getKey(), key -> clock.millis()) < UNREAD_MILLIS) {
-                // A page with nothing on it may have something later; one that never does is not asked for ever.
+            if (unsure && clock.millis() - unread.computeIfAbsent(fight.getKey(), key -> clock.millis()) < UNREAD_MILLIS) {
+                // Tried again in the next rounds, but not for ever.
                 continue;
             }
-            store.addCharges(fight.getKey(), fight.getValue(), players);
+            store.addCharges(fight.getKey(), fight.getValue().month(), players);
             missing.remove(fight.getKey());
             unread.remove(fight.getKey());
             chargesRead++;
@@ -393,7 +405,12 @@ final class LeaderboardCollector {
             }
         }
         chargesAt = clock.millis();
-        keep(Map.of(CHARGES_WHOLE, missing.isEmpty() ? 1L : 0L, CHARGES_AT, chargesAt));
+        if (failed == null) {
+            keep(Map.of(CHARGES_WHOLE, missing.isEmpty() ? 1L : 0L, CHARGES_AT, chargesAt));
+        } else {
+            Log.info("Leaderboards: " + missing.size() + " fight(s) could not be read on EldritchBot (" + failed
+                    + "); they are tried again in the next round.");
+        }
     }
 
     private static List<LeaderboardStore.Taken> players(List<EldritchApi.Charges> page) {

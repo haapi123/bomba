@@ -124,6 +124,9 @@ class LeaderboardTest {
         @Override
         public List<EldritchApi.Charges> charges(String fight) throws ApiException {
             ask();
+            if (!pages.containsKey(fight)) {
+                throw new ApiException("No fight data on the EldritchBot page", false);
+            }
             return pages.get(fight);
         }
 
@@ -240,20 +243,33 @@ class LeaderboardTest {
     }
 
     @Test
-    void aFightPageWithNothingOnItIsTriedAgainAndDoesNotHoldUpTheRest() throws Exception {
+    void aFightPageThatCannotBeReadOrHasNobodyYetIsTriedAgain() throws Exception {
         Now now = new Now(2026, 12, 10);
         World world = new World();
         world.battle("west-1", now.millis - HOUR, ANNA, 1, 1);
+        world.fight(LocalDate.of(2026, 12, 2));
         world.fight(LocalDate.of(2026, 12, 9), ANNA, 2);
         world.fight(LocalDate.of(2026, 12, 9), ANNA, 3);
-        List<EldritchApi.Charges> later = world.pages.put("f0", List.of());
-        LeaderboardCollector collector = collector(database(), world, now);
-        assertTrue(collector.round());
+        world.fight(LocalDate.of(2026, 12, 10), ANNA, 4);
+        List<EldritchApi.Charges> broken = world.pages.remove("f1");
+        List<EldritchApi.Charges> later = world.pages.put("f3", List.of());
+        DuelStore.Connections database = database();
+        LeaderboardCollector collector = collector(database, world, now);
+        assertTrue(collector.round(), "one bad page does not hold up the rest");
         assertEquals(List.of("P1 3 1 0"), lines(collector, "charges"));
-        world.pages.put("f0", later);
+        assertEquals(50, board(collector, "charges").get("percent").getAsInt(), "the old empty one is done with, the other two are not");
+
+        world.pages.put("f1", broken);
         now.millis += HOUR;
         assertTrue(collector.round());
         assertEquals(List.of("P1 5 2 0"), lines(collector, "charges"));
+        assertEquals(100, board(collector, "charges").get("percent").getAsInt());
+
+        // Forgotten by a restart, found again by listing the month once more.
+        world.pages.put("f3", later);
+        collector = collector(database, world, now);
+        assertTrue(collector.round());
+        assertEquals(List.of("P1 9 3 0"), lines(collector, "charges"));
 
         world.fight(LocalDate.of(2026, 12, 10));
         collector.round();
