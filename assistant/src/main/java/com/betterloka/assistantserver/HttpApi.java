@@ -20,8 +20,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The HTTP side: small JSON requests from the mod, JSON answers back. Everything but the status
- * and the login needs the player's ticket in {@code Authorization: Bearer}.
+ * The HTTP side: small JSON requests from the mod, JSON answers back. Everything but the status,
+ * the leaderboards and the login needs the player's ticket in {@code Authorization: Bearer}.
  */
 final class HttpApi {
     static final int MAX_BODY = 32 * 1024;
@@ -29,6 +29,7 @@ final class HttpApi {
     private final AssistantService service;
     private final DuelService duels;
     private final TranslationDesk translations;
+    private final LeaderboardCollector leaderboards;
     private final boolean trustForwardedFor;
     private final Map<String, Deque<Long>> requestsByIp = new ConcurrentHashMap<>();
     private final Map<String, Deque<Long>> loginsByIp = new ConcurrentHashMap<>();
@@ -45,9 +46,16 @@ final class HttpApi {
 
     /** @param translations the Translator's lines; {@code null} when the server does not translate */
     HttpApi(AssistantService service, DuelService duels, TranslationDesk translations, boolean trustForwardedFor) {
+        this(service, duels, translations, null, trustForwardedFor);
+    }
+
+    /** @param leaderboards the boards kept in the database; {@code null} without one */
+    HttpApi(AssistantService service, DuelService duels, TranslationDesk translations, LeaderboardCollector leaderboards,
+            boolean trustForwardedFor) {
         this.service = service;
         this.duels = duels;
         this.translations = translations;
+        this.leaderboards = leaderboards;
         this.trustForwardedFor = trustForwardedFor;
     }
 
@@ -86,8 +94,16 @@ final class HttpApi {
             if ("GET".equals(method) && ("/".equals(path) || "/v1/status".equals(path))) {
                 AssistantService.Response status = service.status();
                 status.body().addProperty("duels", duels.enabled());
+                status.body().addProperty("leaderboards", leaderboards != null);
                 status.body().addProperty("translate", translations != null && translations.enabled());
                 send(exchange, status);
+                return;
+            }
+            if ("GET".equals(method) && "/v1/leaderboards".equals(path)) {
+                // Public numbers, the same for everybody, so no login: the board opens at once.
+                send(exchange, leaderboards == null
+                        ? AssistantService.error(503, "no_database", "The server keeps no leaderboards.")
+                        : leaderboards.response());
                 return;
             }
             if (!"POST".equals(method) && !"GET".equals(method)) {

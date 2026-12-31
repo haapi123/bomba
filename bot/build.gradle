@@ -27,6 +27,8 @@ sourceSets.main.java {
     include 'com/betterloka/data/JsonStore.java'
     include 'com/betterloka/data/LruCache.java'
     include 'com/betterloka/towns/FallenTowns.java'
+    // The month a battle belongs to and which are RIVI's, for the server's leaderboards.
+    include 'com/betterloka/stats/BattleIndex.java'
     include 'com/betterloka/bot/**'
 }
 
@@ -39,6 +41,7 @@ dependencies {
     compileOnly "net.fabricmc:fabric-loader:${project.loader_version}"
 }
 
+// There is no jar of its own: the bot is part of betterloka-server.jar (:assistant:serverJar).
 application {
     mainClass = 'com.betterloka.bot.BetterLokaBot'
 }
@@ -47,22 +50,6 @@ tasks.withType(JavaCompile).configureEach {
     it.options.release = 21
     it.options.encoding = 'UTF-8'
 }
-
-/** One runnable jar, so deploying the bot is copying a file and running it. */
-tasks.register('botJar', Jar) {
-    archiveBaseName = 'betterloka-bot'
-    manifest {
-        attributes 'Main-Class': 'com.betterloka.bot.BetterLokaBot'
-    }
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    from sourceSets.main.output
-    from {
-        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class'
-}
-
-build.dependsOn botJar
 
 dependencies {
     testImplementation platform('org.junit:junit-bom:5.11.4')

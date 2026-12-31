@@ -11,14 +11,14 @@ repositories {
 }
 
 dependencies {
-    // The fallen-town Discord bot runs inside the assistant server, so one process hosts both.
+    // The Discord bot runs inside this server, so one jar and one process hold everything.
     implementation project(':bot')
     implementation 'com.anthropic:anthropic-java:3.7.0'
     implementation 'com.google.code.gson:gson:2.11.0'
     // Reads Loka's web pages into plain text for the knowledge base.
     implementation 'org.jsoup:jsoup:1.18.3'
     implementation 'org.slf4j:slf4j-api:2.0.16'
-    // The duel statistics' database: MySQL or MariaDB, as game panels make them.
+    // The leaderboards' and duel statistics' database: MySQL or MariaDB, as game panels make them.
     implementation 'org.mariadb.jdbc:mariadb-java-client:3.5.11'
     runtimeOnly 'org.slf4j:slf4j-simple:2.0.16'
 
@@ -38,11 +38,15 @@ tasks.withType(JavaCompile).configureEach {
     it.options.encoding = 'UTF-8'
 }
 
-/** One runnable jar: deploying the assistant is copying a file and running it. */
-tasks.register('assistantJar', Jar) {
-    archiveBaseName = 'betterloka-assistant'
+/**
+ * One runnable jar for the whole server side: the assistant, the Discord bot and the leaderboards.
+ * Its name carries no version, so a panel's start command stays right when a newer one is uploaded.
+ */
+tasks.register('serverJar', Jar) {
+    archiveFileName = 'betterloka-server.jar'
     manifest {
-        attributes 'Main-Class': 'com.betterloka.assistantserver.AssistantServer'
+        attributes 'Main-Class': 'com.betterloka.assistantserver.AssistantServer',
+                'Implementation-Version': project.version
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from sourceSets.main.output
@@ -52,7 +56,7 @@ tasks.register('assistantJar', Jar) {
     exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class', 'META-INF/versions/*/module-info.class'
 }
 
-build.dependsOn assistantJar
+build.dependsOn serverJar
 
 test {
     useJUnitPlatform()

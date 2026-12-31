@@ -521,7 +521,7 @@ public final class BattleIndex {
      * and the prefix is the world. The {@code world} field would be the obvious source and is null
      * on older records; the name is filled in on every one of them.
      */
-    static boolean isRivi(String battleName) {
+    public static boolean isRivi(String battleName) {
         return battleName != null && battleName.startsWith(RIVI_WORLD);
     }
 

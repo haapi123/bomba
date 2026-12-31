@@ -1,8 +1,13 @@
-# Loka Assistant server
+# BetterLoka server
 
-The server behind BetterLoka's **Loka Assistant**: players ask questions about Loka in the game, and
-Claude answers from a knowledge base built from Loka's website, its forum announcements, its wiki
-and answers players wrote that you approved.
+One jar, **`betterloka-server.jar`**, with everything BetterLoka needs on a server:
+
+- **Loka Assistant**: players ask questions about Loka in the game, and Claude answers from a
+  knowledge base built from Loka's website, its forum announcements, its wiki and answers players
+  wrote that you approved; and the chat **translator**;
+- the **[Discord bot](../bot/README.md)**: fallen-town alerts, `/check`, the stat channels;
+- the **leaderboards**: every player's kills and charges by month, kept in a database, so the mod's
+  Leaderboard opens at once.
 
 ```
 Player (BetterLoka)  ──►  this server  ──►  Claude API
@@ -14,16 +19,30 @@ Player (BetterLoka)  ──►  this server  ──►  Claude API
 The API key lives only here. It is never in the mod: anyone can unpack a jar, and a key in it would
 be spent by strangers.
 
+## Przejście z dwóch jarów na jeden (po polsku)
+
+Od wersji 0.68 zamiast `betterloka-bot-….jar` i `betterloka-assistant-….jar` jest jeden plik:
+**`betterloka-server.jar`**. Ustawienia i dane zostają te same.
+
+1. **Zatrzymaj** serwer (i bota, jeśli chodził osobno).
+2. Usuń oba stare jary, wrzuć `betterloka-server.jar`. Pozostałych plików nie ruszaj.
+3. Jeśli bot chodził w innym folderze, przenieś do folderu serwera `betterloka-bot.json`,
+   `betterloka-bot-state.json`, `betterloka-community.json` i `betterloka-bot-month.json`.
+4. W **Startup** na panelu ustaw nazwę jara na `betterloka-server.jar`.
+5. Uzupełnij `database.json` (sekcja „Baza danych”), jeśli jeszcze jest pusty, i uruchom serwer.
+
+Nazwa pliku nie ma numeru wersji, więc przy następnych aktualizacjach wystarczy podmienić plik.
+
 ## Quick start (po polsku)
 
 1. Zainstaluj **Javę 21 lub nowszą** (np. Adoptium Temurin). Minecraftowa Java z launchera się nie liczy.
-2. Zrób pusty folder, wrzuć do niego `betterloka-assistant-<wersja>.jar`.
+2. Zrób pusty folder, wrzuć do niego `betterloka-server.jar`.
 3. Załóż konto API na **platform.claude.com**, doładuj kredyty (wyłącz auto-doładowanie: wtedy
    więcej, niż wpłacisz, nie wydasz) i utwórz klucz. Zapisz go w tym folderze w pliku
    **`api-key.txt`** (sam klucz, jedna linijka). Nikomu go nie wysyłaj i nie wklejaj na czat.
 4. Zbuduj bazę wiedzy (raz, ok. 15 min czytania stron + kilka minut pisania):
    ```
-   java -jar betterloka-assistant-<wersja>.jar build-kb
+   java -jar betterloka-server.jar build-kb
    ```
    Przed wydaniem pieniędzy pokaże szacowany koszt i zapyta „yes”.
 5. Wpisz swój UUID Minecrafta do `admins` w `assistant.json` (bez dziennego limitu pytań).
@@ -31,7 +50,7 @@ be spent by strangers.
    do zatwierdzania.
 6. Uruchom:
    ```
-   java -jar betterloka-assistant-<wersja>.jar
+   java -jar betterloka-server.jar
    ```
 7. Mod od wersji 0.45.0 łączy się zawsze z serwerem BetterLoka (`ent-8.icehost.pl:40076`, zapisany
    w `AssistantClient.SERVER`); gracze nie wpisują adresu. Własny serwer pod innym adresem wymaga
@@ -78,12 +97,16 @@ Pterodactyl wystarczy **jeden serwer**. Bot i asystent używają jednego połąc
    — zbudowany dokładnie jak prawdziwy, z dopiskiem TEST. `simulate ping` robi to samo z pingiem
    rangi. Nic nie zapisuje: obserwacja Loki idzie dalej jak wcześniej.
 
-### Baza danych statystyk duela (po polsku)
+### Baza danych: leaderboard i statystyki duela (po polsku)
 
-Mod po każdym duelu wysyła na ten serwer to, co policzył (ping, zamachy, trafienia, kryty, sweepy,
-combo, potki, wynik — obu stron), a ekrany duela pokazują z tego średnie. Serwer trzyma to w bazie
-MySQL/MariaDB. Mod **nigdy** nie łączy się z bazą sam: zna ją tylko ten serwer, więc hasło do bazy
-nie trafia do jara moda ani do graczy.
+Serwer sam zbiera do bazy MySQL/MariaDB kille (Conquest i RIVI) i charge'y każdego gracza, miesiąc
+po miesiącu, a mod dostaje z niej gotowy leaderboard jednym zapytaniem. Pierwsze zbieranie trwa: kille
+z tego miesiąca są po ok. minucie, charge'y po kilku kolejnych, a RIVI z całej historii po ok. 20
+minutach. Potem serwer co 3 minuty dopisuje tylko nowe bitwy. Restart niczego nie zaczyna od nowa.
+
+Mod **nigdy** nie łączy się z bazą sam: zna ją tylko ten serwer, więc hasło do bazy nie trafia do
+jara moda ani do graczy. (W tej samej bazie jest tabela statystyk dueli ze starszych wersji moda; od
+0.66 mod już ich nie wysyła.)
 
 1. W panelu (icehost / Pterodactyl): serwer → **Bazy danych** → **Utwórz nową bazę danych**:
    - **Nazwa bazy danych**: `betterloka` (same litery, cyfry, `_`, `-`, `.` — **bez `%`**; panel sam
@@ -109,20 +132,21 @@ nie trafia do jara moda ani do graczy.
    { "jdbcUrl": "jdbc:mysql://u1234_abcdef:hasło@ent-8.icehost.pl:5891/s1234_betterloka" }
    ```
    Serwer rozbiera go na części i łączy się sterownikiem MariaDB; hasła nigdy nie wypisuje w konsoli.
-3. Uruchom serwer ponownie. W konsoli: `Duel statistics: kept in jdbc:mariadb://…` — tabela
-   `duel_sides` tworzy się sama. Bez `database.json`: `Duel statistics: off`, a reszta działa jak
-   dotąd.
+3. Uruchom serwer ponownie. W konsoli: `Leaderboards: kept in jdbc:mariadb://…` — tabele tworzą się
+   same. Komenda `status` pokazuje, ile już zebrano. Bez `database.json` leaderboard na serwerze jest
+   wyłączony, a mod liczy go sam, powoli, jak dotąd.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `serve` (or nothing) | Answers players. In the console: `status` for spending, `simulate` for a test fallen-town alert (`simulate ping` pings the role too), `stop` to stop. |
+| `serve` (or nothing) | Runs everything. In the console: `status` for spending and the leaderboards, `simulate` for a test fallen-town alert (`simulate ping` pings the role too), `stop` to stop. |
 | `build-kb` | `crawl`, then `distill`. |
 | `crawl` | Reads Loka's pages into `sources/`, one text file per page. Run again later to fetch only what is new. |
 | `distill` | Writes the knowledge base `kb/generated/*.md` from `sources/` with Claude. Shows the estimated cost and asks first (`--yes` skips the question). Parts already written are not paid for twice. |
 | `ask "…"` | One question from the console, with its cost. |
 | `kb-info` | How big the knowledge base is and what a question costs. |
+| `--check <town>`, `--list`, `--test`, `--once`, `--simulate`, `--simulate-ping` | The Discord bot's own switches, from when it had a jar of its own; they need the folder's `betterloka-bot.json`. |
 
 Options: `--dir <folder>` (default: the current folder), `--yes`, `--demo`.
 
@@ -188,7 +212,7 @@ with the question filled in (it can be corrected) and a box for the answer.
 folder (written on first start), so a panel that runs one program per server hosts both. They share
 one Discord gateway connection: Discord hands each click to one connection, so two programs with the
 same token would take each other's. Without a webhook or channel for it, the town watch stays off with
-a line saying why and the assistant carries on; the bot's own jar still runs on its own as before.
+a line saying why and the assistant carries on.
 
 ## Settings — `assistant.json`
 
@@ -246,7 +270,40 @@ a Claude API key the endpoint says `no_key`, and the mod uses Google instead.
 A batch of ten lines is roughly 600 tokens in and 300 out — about $0.0002 on Claude Haiku 5.5, so a
 thousand lines cost around two cents.
 
-## Duel statistics — `database.json`
+## Leaderboards
+
+With a database set (`database.json`, below), one thread keeps the mod's Leaderboard up to date:
+
+- **Kills** from Loka's battle archive (`api.lokamc.com/battlezones`), Conquest and RIVI apart, only
+  for players who took part;
+- **charges** from EldritchBot's fight pages, this month's;
+- **names** from Loka, for whoever is on a board, checked again every week.
+
+The first run reads this month's battles, then its fights, then the rest of the archive (some 520
+pages) at under a page a second: about twenty minutes, once. After that a round every three minutes is
+one page of each site, plus one per new fight. A month turns over at midnight in New York, Loka's own
+clock, as in the mod; months gone by stay in the database.
+
+| Table | |
+| --- | --- |
+| `loka_kills` | `format` (`conquest`/`rivi`), `month_key` (`2026-12`), `player`, `fights`, `kills`, `deaths` |
+| `loka_charges` | `month_key`, `player`, `fights`, `charges` |
+| `loka_players` | `player`, `name`, `checked_at` |
+| `loka_counted` | the battles and fights already added up, so none is added twice |
+| `loka_progress` | how far the reading has got |
+
+A battle is marked counted in the same transaction that adds it up, so a crash or restart at any
+moment neither loses nor doubles one. To count everything again from nothing, stop the server, drop
+the five tables and start it.
+
+`GET /v1/leaderboards` gives the mod the top twenty of each board, with how much has been read
+(`percent`) and how many seconds ago the source was last looked at (`age`). It needs no login: the
+numbers are public and the same for everybody. The mod asks at most once a minute while the
+Leaderboard is open; with no answer, or one three hours old, it works the board out itself as before.
+The ranked potion ladder is not here: Loka's ladder site refuses hosting companies (HTTP 403), so the
+mod reads that one itself, in one request.
+
+## The database, and duel statistics — `database.json`
 
 `POST /v1/duels/report` keeps one duel as the reporting player's mod counted it; `POST
 /v1/duels/player` with `{"uuid": …}` returns what has been seen of a player. Both need the login, so
@@ -272,8 +329,8 @@ and `password`, or instead the panel's JDBC connection string in `jdbcUrl`
 (`jdbc:mysql://user:password@host:port/name`, also accepted pasted into `host`), which is taken
 apart; separate fields win over it. The server connects with the MariaDB driver it ships with, which
 also talks to MySQL. The password never reaches the console: the driver's errors are logged with it,
-and any `user:password@`, blanked out. A database that does not answer at start only turns the statistics
-off; the assistant and the bot carry on.
+and any `user:password@`, blanked out. A database that does not answer at start only turns the duel
+statistics off and the leaderboards try again every minute; the assistant and the bot carry on.
 
 ## Who is asking
 
@@ -300,7 +357,7 @@ limits hang on the verified UUID, and admins are recognised by it.
 | `betterloka-bot.json` | The fallen-town bot's settings, and the bot token the Discord questions use. A secret. |
 | `betterloka-bot-state.json` | Fallen towns already announced, and Loka's deleted-town listing as last read, so a restart asks Loka only for its count (one small request) instead of reading its forty-odd pages again. |
 | `betterloka-bot-month.json` | The stat channels' tally of this month's battles, so a restart reads only the battles newer than it. |
-| `database.json` | Where the duel statistics are kept: the database's host, name, user and password. A secret. |
+| `database.json` | Where the leaderboards and the duel statistics are kept: the database's host, name, user and password. A secret. |
 
 ## Where the knowledge comes from
 
@@ -324,12 +381,12 @@ Anything that runs Java 21 and has one open TCP port will do:
   ```ini
   [Service]
   WorkingDirectory=/opt/loka-assistant
-  ExecStart=/usr/bin/java -jar betterloka-assistant.jar
+  ExecStart=/usr/bin/java -jar betterloka-server.jar
   Restart=always
   ```
   For HTTPS, put Caddy in front (`reverse_proxy 127.0.0.1:8787`) and set `trustForwardedFor`.
 - **A game-server panel** (Pterodactyl and the like) with a Java or "generic" image: upload the jar,
-  its start command is `java -jar betterloka-assistant.jar`, and the port the panel assigns arrives in
+  its start command is `java -jar betterloka-server.jar`, and the port the panel assigns arrives in
   `SERVER_PORT`. Its console takes `status` and `stop`. Upload `api-key.txt` through the panel's file
   manager. Use its own server, not one that already runs your Minecraft world. The fallen-town bot
   runs in the same process, so it needs no server of its own.
@@ -337,11 +394,14 @@ Anything that runs Java 21 and has one open TCP port will do:
 ## Building
 
 ```bash
-./gradlew :assistant:assistantJar     # assistant/build/libs/betterloka-assistant-<version>.jar
+./gradlew :assistant:serverJar     # assistant/build/libs/betterloka-server.jar
 ./gradlew :assistant:test
 ```
 
 The tests run the whole server over HTTP — log in, ask, rate, propose, approve, budget — and check
 the request sent to the Claude API (cached knowledge base, fallback, structured output, effort)
 against a stand-in for the API, and the Discord questions channel (posting, buttons, forms, roles,
-approvals from either side) against a stand-in for Discord.
+approvals from either side) against a stand-in for Discord. The leaderboards' tests cut the reading
+short at random places and restart it, and check the database against what was fought; with
+`BETTERLOKA_TEST_JDBC` set to a scratch database they run on a real MySQL or MariaDB (its `loka_`
+tables are dropped first).

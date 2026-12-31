@@ -16,10 +16,14 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Supplier;
 
 /**
  * The top twenty of everything the Leaderboard shows, each from where it is published: the potion
  * ladder from Loka's own standings, kills from Loka's battle archive, charges from EldritchBot.
+ *
+ * <p>Kills and charges come ready made from the BetterLoka server's database when it answers
+ * ({@link ServerBoards}); only when it does not are they worked out here, which takes a while.
  *
  * <p>Nothing is read until somebody opens a board, and every board says how far it has got rather
  * than waiting to be whole.
@@ -77,6 +81,7 @@ public final class Leaderboards {
     /** How long a name that could not be looked up is left before it is tried again. */
     private static final long NAME_RETRY_MILLIS = 60 * 1000L;
 
+    private final ServerBoards server;
     private final ArenaService arena;
     private final BattleIndex battles;
     private final MonthCharges charges;
@@ -93,8 +98,9 @@ public final class Leaderboards {
     private final Set<UUID> asking = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Long> nameFailedAt = new ConcurrentHashMap<>();
 
-    public Leaderboards(ArenaService arena, BattleIndex battles, MonthCharges charges, EloService elo, LokaApi loka,
+    public Leaderboards(ServerBoards server, ArenaService arena, BattleIndex battles, MonthCharges charges, EloService elo, LokaApi loka,
                         ExecutorService background, ExecutorService lookups) {
+        this.server = server;
         this.arena = arena;
         this.battles = battles;
         this.charges = charges;
@@ -106,6 +112,15 @@ public final class Leaderboards {
 
     /** Asks for whatever a board is missing or has let go stale; returns at once, and may be called often. */
     public void want(Kind kind) {
+        if (kind == Kind.KILLS || kind == Kind.CHARGES || kind == Kind.RIVI) {
+            server.refreshIfDue();
+            if (server.waiting() || kind == Kind.KILLS && server.usable(ServerBoards.KILLS) != null
+                    || kind == Kind.CHARGES && server.usable(ServerBoards.CHARGES) != null
+                    || kind == Kind.RIVI && server.usable(ServerBoards.RIVI) != null
+                    && server.usable(ServerBoards.RIVI_MONTH) != null) {
+                return;
+            }
+        }
         switch (kind) {
             case RANKED -> wantRanked();
             case KILLS, RIVI -> {
@@ -123,6 +138,7 @@ public final class Leaderboards {
 
     /** Tries a board that failed again now. */
     public void retry(Kind kind) {
+        server.retry();
         if (kind == Kind.RANKED) {
             rankedAt = 0;
             ranked = Board.of(State.LOADING);
@@ -141,9 +157,9 @@ public final class Leaderboards {
     public Board board(Kind kind, boolean wholeCareer) {
         return switch (kind) {
             case RANKED -> ranked;
-            case KILLS -> kills(false, false);
-            case RIVI -> kills(true, wholeCareer);
-            case CHARGES -> charges();
+            case KILLS -> served(ServerBoards.KILLS, () -> kills(false, false));
+            case RIVI -> served(wholeCareer ? ServerBoards.RIVI : ServerBoards.RIVI_MONTH, () -> kills(true, wholeCareer));
+            case CHARGES -> served(ServerBoards.CHARGES, this::charges);
             case ELO -> elo();
         };
     }
@@ -178,6 +194,21 @@ public final class Leaderboards {
                     entry.rank()));
         }
         return List.copyOf(rows);
+    }
+
+    /** The server's board, or the one read here where the server has none to give. */
+    private Board served(String name, Supplier<Board> own) {
+        ServerBoards.Served served = server.usable(name);
+        if (served == null) {
+            return server.waiting() ? Board.of(State.LOADING) : own.get();
+        }
+        List<Row> rows = new ArrayList<>();
+        for (ServerBoards.Line line : served.lines()) {
+            rows.add(new Row(rows.size() + 1, line.uuid(), line.name() == null ? name(line.uuid()) : line.name(),
+                    line.value(), line.fights(), line.deaths(), null));
+        }
+        State state = served.percent() >= 100 ? State.READY : rows.isEmpty() ? State.LOADING : State.PARTIAL;
+        return new Board(state, List.copyOf(rows), served.percent(), 100);
     }
 
     private Board kills(boolean onRivi, boolean wholeCareer) {

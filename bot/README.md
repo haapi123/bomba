@@ -19,26 +19,27 @@ Several towns in one sweep are batched into a single message, ten to a post, whi
 
 ## Running it
 
-**Inside the assistant server.** The [Loka Assistant server](../assistant/README.md) runs this bot
-in the same process, from the same `betterloka-bot.json` in its folder, so a hosting panel that runs
-one program per server can host both. Everything below applies unchanged; the one difference is that
-a config with nowhere to post turns the watch off instead of stopping the process. Run the bot in one
-place only: two copies with the same token would take each other's command clicks and post every
-fall twice.
+The bot is part of [`betterloka-server.jar`](../assistant/README.md), with Loka Assistant and the
+leaderboards; it no longer has a jar of its own. It keeps the same `betterloka-bot.json` and state
+files in the server's folder. A config with nowhere to post turns the watch off with a line saying why
+and leaves the rest running.
 
-**On its own:**
+**Moving from `betterloka-bot-<version>.jar`:** stop it and delete the jar. If it ran in another
+folder, take `betterloka-bot.json`, `betterloka-bot-state.json`, `betterloka-community.json` and
+`betterloka-bot-month.json` along to the server's. Never run both: two copies with the same token
+would take each other's command clicks and post every fall twice.
 
-Runs on Java 21 or newer. Building it needs JDK 25, because the bot lives in the same Gradle build
-as the mod and the mod's build tooling will not start on anything older:
+Runs on Java 21 or newer. Building it needs JDK 25, because it lives in the same Gradle build as the
+mod and the mod's build tooling will not start on anything older:
 
 ```bash
-./gradlew :bot:botJar        # lands in bot/build/libs/betterloka-bot-<version>.jar
+./gradlew :assistant:serverJar        # lands in assistant/build/libs/betterloka-server.jar
 ```
 
-First run writes a config template and stops:
+The first start writes a config template to fill in:
 
 ```bash
-java -jar betterloka-bot-<version>.jar
+java -jar betterloka-server.jar
 ```
 
 Fill in `betterloka-bot.json`:
@@ -63,11 +64,7 @@ Fill in `betterloka-bot.json`:
 - **`roleId`** — turn on Settings → Advanced → Developer Mode, then right-click the role → Copy Role
   ID. Leave it empty to post without pinging.
 
-Then start it and leave it running:
-
-```bash
-java -jar betterloka-bot-<version>.jar
-```
+Then restart it and leave it running.
 
 Setting `"testOnStart": true` in the config does the same thing at startup and then carries on
 watching, which is easier on a hosting panel where the startup command is awkward to edit.
@@ -193,7 +190,7 @@ summarised rather than listed line by line however high you set the limit.
 The same report runs on the console, which needs no bot application and no config:
 
 ```bash
-java -jar betterloka-bot-<version>.jar --check "Hilo"
+java -jar betterloka-server.jar --check "Hilo"
 ```
 
 ### Environment variables
@@ -207,12 +204,7 @@ file.
 
 ### On a hosting panel (Pterodactyl and friends)
 
-Pick a **Java 21** (or newer) docker image and set the startup command to `java -jar bot.jar`. Give the jar a
-name that will not change between versions — the startup command points at it by name, so uploading
-`betterloka-bot-0.9.0.jar` over `betterloka-bot-0.8.3.jar` would break it.
-
-The first start writes the config and exits, which the panel reports as the server stopping. That is
-expected: fill the config in and start it again.
+See [the server's README](../assistant/README.md#running-it-for-real): one panel server, one jar.
 
 ## The server's own commands
 
@@ -337,7 +329,7 @@ for a day, and each place that took it is not sent it again. Before 0.59 a count
 before its sweep had finished, and an alert Discord refused was dropped; with the 429s of 0.55–0.58,
 falls could go unannounced.
 
-**To see it work**, type `simulate` in the console (or run the bot with `--simulate`): it reads Loka
+**To see it work**, type `simulate` in the console (or start the jar with `--simulate`): it reads Loka
 as a sweep does, lists every town standing fallen with whether it was announced, shows the alerts
 waiting for Discord, and posts one test alert — built as a real one, marked TEST — to every place.
 `simulate ping` (`--simulate-ping`) pings the role as well. It records nothing. Before 0.58.2 every start read all of it, which with the stat channels' month of battles on top

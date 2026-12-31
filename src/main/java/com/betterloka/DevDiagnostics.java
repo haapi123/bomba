@@ -2659,7 +2659,8 @@ public final class DevDiagnostics {
                 com.betterloka.stats.Leaderboards.Kind.ELO}) {
             step(2, () -> ((com.betterloka.gui.LeaderboardScreen) client().gui.screen()).devKind(kind,
                     System.getenv("BETTERLOKA_MONTH") == null));
-            shot(kind == com.betterloka.stats.Leaderboards.Kind.ELO ? 20 : 300, "boards-" + kind.name().toLowerCase(java.util.Locale.ROOT));
+            // With a server to ask, a board is there within a second or two (BETTERLOKA_WAIT=40); without one it is read here.
+            shot(kind == com.betterloka.stats.Leaderboards.Kind.ELO ? 20 : Integer.parseInt(System.getenv().getOrDefault("BETTERLOKA_WAIT", "300")), "boards-" + kind.name().toLowerCase(java.util.Locale.ROOT));
             step(2, () -> {
                 var board = ((com.betterloka.gui.LeaderboardScreen) client().gui.screen()).devBoard();
                 BetterLoka.LOGGER.info("DIAG board {} {} {}/{} rows={} {}", kind, board.state(), board.done(), board.total(),

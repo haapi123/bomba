@@ -29,7 +29,7 @@ into: a question you ask **Loka Assistant** goes, with your name, to the assista
 | **Loka Grinder** | Working |
 | **Loka Helper** | Working |
 | **Loka Calculator** | Working |
-| **Loka Assistant** | Working (needs an assistant server) |
+| **Loka Assistant** | Working (needs the BetterLoka server) |
 
 Each module is a tile with its icon and a line on what it does; **Join our Discord**, under them,
 opens the official BetterLoka Discord, [discord.gg/3Wwbq8mrKR](https://discord.gg/3Wwbq8mrKR). It goes
@@ -78,8 +78,11 @@ Nothing is read until a board is opened, and one still being read shows how far 
 | **Elo** | Opens the leaderboard in your browser | — |
 | **RIVI kills** | Kills in RIVI fights, all time or this month | Loka's battle archive |
 
-The month's kills are in within a minute; RIVI of all time needs the whole archive, some five hundred
-pages, which takes several minutes the first time and is then kept, so later only new fights are read.
+Kills, charges and RIVI kills open at once: the [BetterLoka server](#betterloka-server) adds them up in
+its database as fights end, and the mod asks it for the finished boards in one small request. When the
+server does not answer within a couple of seconds, or its numbers are hours old, the mod reads the
+sources itself, as far as it has got shown meanwhile: the month's kills take a minute, RIVI of all time
+several, the first time.
 
 **Elo is not listed in the mod.** The `robots.txt` of loka-elo.pages.dev says its data files are not for
 game mods and to ask the owner first, so the board only links to the page. With the owner's word,
@@ -543,7 +546,7 @@ then it says so rather than showing nothing.
 
 ## Discord bot
 
-[`bot/`](bot/README.md) is a separate program that watches for towns falling and **pings a Discord
+[`bot/`](bot/README.md) is part of the [BetterLoka server](#betterloka-server) that watches for towns falling and **pings a Discord
 role** when one does, with the continent, the territory number and the beacon coordinates — so people
 can get to the territory while it is still open.
 
@@ -564,10 +567,7 @@ On first run it records the standing backlog **quietly** rather than announcing 
 a dozen long-dead towns still holding ground, and pinging a role with all of them is how a bot gets
 muted.
 
-```bash
-./gradlew :bot:botJar
-java -jar bot/build/libs/betterloka-bot-<version>.jar
-```
+It has no jar of its own any more: it runs inside `betterloka-server.jar`.
 
 ### Server commands
 
@@ -607,7 +607,7 @@ The same report runs on the console without any Discord setup at all, which is t
 answers:
 
 ```bash
-java -jar bot/build/libs/betterloka-bot-<version>.jar --check "Hilo"
+java -jar betterloka-server.jar --check "Hilo"
 ```
 
 See [bot/README.md](bot/README.md) for the webhook and bot-token setup.
@@ -700,8 +700,9 @@ its public `meta.json` and `leaderboard.json`, the two files its own page loads,
 **Mojang's session server** supplies a searched player's skin, through the game's own skin manager —
 the same request the game makes for every player it meets.
 
-**The assistant server you set** answers Loka Assistant's questions, and only those; see
-[Loka Assistant](#loka-assistant) for what is sent.
+**The BetterLoka server** answers Loka Assistant's questions (see [Loka Assistant](#loka-assistant) for
+what is sent) and hands out the Leaderboard's kills and charges from its database. The Leaderboard
+asks for them without logging in and without saying who is asking.
 
 A full profile is about ten requests and lands in roughly a second. The card appears as soon as the
 career totals arrive; the fight rows fill in behind it.
@@ -1001,16 +1002,21 @@ every fight that player has ever been in.
 **Total currency on the server** is not available either — Loka's market endpoints cover listings,
 not balances.
 
-## Assistant server
+## BetterLoka server
 
-[`assistant/`](assistant/README.md) is the server behind Loka Assistant: one jar that builds the
-knowledge base (it reads Loka's website, the forum's announcements and the wiki, politely and within
-their `robots.txt`, then has Claude write it up by topic) and answers players from it, within a
-monthly budget it never goes over. Its README has the setup, the settings and what a question costs.
+[`assistant/`](assistant/README.md) builds **`betterloka-server.jar`**, one jar for the whole server
+side, so one panel server hosts all of it:
 
-It also runs the Discord bot in the same process, so one panel server hosts both, and it can post the
-questions it could not answer to a Discord channel, where members with a chosen role answer them
-through a form and members with an approving role approve them into the knowledge base.
+- **Loka Assistant and the translator.** It builds the knowledge base (it reads Loka's website, the
+  forum's announcements and the wiki, politely and within their `robots.txt`, then has Claude write it
+  up by topic) and answers players from it, within a monthly budget it never goes over. Questions it
+  could not answer can go to a Discord channel, where members with a chosen role answer them through a
+  form and members with an approving role approve them into the knowledge base.
+- **The [Discord bot](#discord-bot).**
+- **The Leaderboard's numbers.** It adds up every player's kills and charges by month in a MySQL or
+  MariaDB database and gives the mod the finished boards.
+
+Its README has the setup, the settings and what a question costs.
 
 ## Logo
 
@@ -1040,7 +1046,8 @@ no mappings to download and the code reads the same as the game.
 ./gradlew build          # jar lands in build/libs/
 ```
 
-`./gradlew build` also builds the Discord bot (`bot/`) and the assistant server (`assistant/`).
+`./gradlew build` also builds the server, with the Discord bot in it:
+`assistant/build/libs/betterloka-server.jar`.
 
 ## Testing
 

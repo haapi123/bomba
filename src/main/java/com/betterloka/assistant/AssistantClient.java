@@ -39,12 +39,13 @@ public final class AssistantClient {
 
     /**
      * Where to connect: always {@link #SERVER}. The one exception is the developer's own test run
-     * ({@code BETTERLOKA_DIAG=v43}, {@code duel} or {@code translator}), which points it at a local demo server named in
+     * ({@code BETTERLOKA_DIAG=v43}, {@code duel}, {@code translator} or {@code boards}), which points it at a local demo server named in
      * {@code BETTERLOKA_ASSISTANT}, so the screens can be checked without the real server.
      */
     public static String server(java.util.Map<String, String> environment) {
         String diag = environment.get("BETTERLOKA_DIAG");
-        if ("v43".equals(diag) || "duel".equals(diag) || "translator".equals(diag) || "video".equals(diag)) {
+        if ("v43".equals(diag) || "duel".equals(diag) || "translator".equals(diag) || "video".equals(diag)
+                || "boards".equals(diag)) {
             String local = environment.get("BETTERLOKA_ASSISTANT");
             if (local != null && !local.isBlank()) {
                 return normalize(local);
@@ -162,6 +163,11 @@ public final class AssistantClient {
             JsonObject body = request("GET", "/v1/status", null, null, 10);
             return new Status(bool(body, "ready"), integer(body, "maxQuestionChars", 300), integer(body, "maxProposalChars", 1200));
         });
+    }
+
+    /** The leaderboards the server keeps in its database, as it sends them. Needs no login. */
+    public CompletableFuture<JsonObject> leaderboards() {
+        return call(() -> request("GET", "/v1/leaderboards", null, null, 10));
     }
 
     /** Logs in (if not already) and says who the server thinks the player is. */

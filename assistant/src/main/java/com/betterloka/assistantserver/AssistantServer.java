@@ -2,6 +2,9 @@ package com.betterloka.assistantserver;
 
 import com.anthropic.client.AnthropicClient;
 
+import com.betterloka.api.EldritchApi;
+import com.betterloka.api.HttpTransport;
+import com.betterloka.api.LokaApi;
 import com.betterloka.bot.BetterLokaBot;
 import com.betterloka.bot.BotConfig;
 
@@ -17,19 +20,23 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * The Loka Assistant server: one jar, run in a folder that holds its settings, key, knowledge base
- * and state.
+ * The BetterLoka server: one jar for everything the mod and its Discord need, run in a folder that
+ * holds its settings, keys, knowledge base and state. It is the Loka Assistant and the translator, the
+ * Discord bot, and the leaderboards kept in the database.
  *
  * <pre>
- *   java -jar betterloka-assistant.jar            start answering (same as "serve")
- *   java -jar betterloka-assistant.jar build-kb   read Loka's website, forum and wiki, then write the knowledge base
- *   java -jar betterloka-assistant.jar crawl      only read Loka's pages into sources/
- *   java -jar betterloka-assistant.jar distill    only write the knowledge base from sources/ (uses Claude)
- *   java -jar betterloka-assistant.jar ask "..."  ask one question from the console
- *   java -jar betterloka-assistant.jar kb-info    how big the knowledge base is, and what a question costs
+ *   java -jar betterloka-server.jar            start answering (same as "serve")
+ *   java -jar betterloka-server.jar build-kb   read Loka's website, forum and wiki, then write the knowledge base
+ *   java -jar betterloka-server.jar crawl      only read Loka's pages into sources/
+ *   java -jar betterloka-server.jar distill    only write the knowledge base from sources/ (uses Claude)
+ *   java -jar betterloka-server.jar ask "..."  ask one question from the console
+ *   java -jar betterloka-server.jar kb-info    how big the knowledge base is, and what a question costs
+ *   java -jar betterloka-server.jar --check Hilo  the Discord bot's own switches (--check, --list, --test, --once,
+ *                                                 --simulate, --simulate-ping), as its own jar took them
  * </pre>
  * Options: {@code --dir <folder>} (default: here), {@code --yes} (don't ask before spending),
  * {@code --demo} (serve canned answers without a key, for trying the screen).
@@ -38,7 +45,15 @@ public final class AssistantServer {
     private AssistantServer() {
     }
 
+    /** What the Discord bot's own jar took on its command line, before it moved in here. */
+    private static final Set<String> BOT_SWITCHES =
+            Set.of("--check", "--list", "--test", "--once", "--simulate", "--simulate-ping");
+
     public static void main(String[] args) throws Exception {
+        if (List.of(args).stream().anyMatch(BOT_SWITCHES::contains)) {
+            BetterLokaBot.main(args);
+            return;
+        }
         Path dir = Path.of(".");
         boolean yes = false;
         boolean demo = false;
@@ -68,13 +83,14 @@ public final class AssistantServer {
             case "kb-info" -> kbInfo(dir, config);
             default -> {
                 System.out.println("""
-                        Loka Assistant server
-                          java -jar betterloka-assistant.jar            start answering
-                          java -jar betterloka-assistant.jar build-kb   read Loka's pages and write the knowledge base
-                          java -jar betterloka-assistant.jar crawl      only read Loka's pages into sources/
-                          java -jar betterloka-assistant.jar distill    only write the knowledge base from sources/
-                          java -jar betterloka-assistant.jar ask "..."  ask one question from the console
-                          java -jar betterloka-assistant.jar kb-info    knowledge base size and cost per question
+                        BetterLoka server: Loka Assistant, the Discord bot and the leaderboards
+                          java -jar betterloka-server.jar            start answering
+                          java -jar betterloka-server.jar build-kb   read Loka's pages and write the knowledge base
+                          java -jar betterloka-server.jar crawl      only read Loka's pages into sources/
+                          java -jar betterloka-server.jar distill    only write the knowledge base from sources/
+                          java -jar betterloka-server.jar ask "..."  ask one question from the console
+                          java -jar betterloka-server.jar kb-info    knowledge base size and cost per question
+                          java -jar betterloka-server.jar --check <town>, --list, --test, --simulate   the Discord bot's checks
                         Options: --dir <folder>, --yes, --demo""");
             }
         }
@@ -131,16 +147,18 @@ public final class AssistantServer {
                     + (config.discordQuestions.answerRoleIds.isEmpty() && config.discordQuestions.approveRoleIds.isEmpty()
                     ? " (no roles set yet: only server administrators can answer)" : ""));
         }
-        HttpApi api = new HttpApi(service, duelService(dir, clock), new TranslationDesk(config, translator, ledger),
-                config.trustForwardedFor);
+        DuelStore.Connections database = database(dir);
+        LeaderboardCollector leaderboards = leaderboards(database, clock);
+        HttpApi api = new HttpApi(service, duelService(database, clock), new TranslationDesk(config, translator, ledger),
+                leaderboards, config.trustForwardedFor);
         Log.info(translator == null ? "Translator: off (no Claude API key)"
                 : "Translator: chat is translated with " + config.translateModel + " (effort " + config.translateEffort
                 + ", thinking off), up to " + config.translationsPerDay + " new lines a player a day");
         int port = config.effectivePort();
         api.start(config.bind, port);
         KnowledgeBase.Snapshot kb = knowledge.current();
-        Log.info(String.format(Locale.ROOT, "Loka Assistant is listening on port %d (model %s, effort %s)", port,
-                config.model, config.effort));
+        Log.info(String.format(Locale.ROOT, "BetterLoka server %s is listening on port %d (assistant: model %s, effort %s)",
+                String.valueOf(AssistantServer.class.getPackage().getImplementationVersion()), port, config.model, config.effort));
         Log.info(String.format(Locale.ROOT, "Budget: $%.2f of $%.2f spent this month; today may spend up to $%.2f",
                 ledger.monthUsd(), config.monthlyBudgetUsd, ledger.allowedToday()));
         if (kb.files() == 0) {
@@ -159,10 +177,13 @@ public final class AssistantServer {
                             stopped.countDown();
                             return;
                         }
-                        case "status" -> Log.info(String.format(Locale.ROOT,
+                        case "status" -> {
+                            Log.info(String.format(Locale.ROOT,
                                 "Spent $%.4f today (may spend $%.2f), $%.2f this month of $%.2f; %d questions so far; knowledge base %d tokens",
                                 ledger.dayUsd(), ledger.allowedToday(), ledger.monthUsd(), config.monthlyBudgetUsd,
                                 ledger.totalQuestions(), knowledge.current().estimatedTokens()));
+                            Log.info(leaderboards == null ? "Leaderboards: off (no database)" : leaderboards.describe());
+                        }
                         case "simulate", "symulacja" -> bot.simulate(false);
                         case "simulate ping", "symulacja ping" -> bot.simulate(true);
                         case "" -> {
@@ -181,6 +202,9 @@ public final class AssistantServer {
             questions.stop();
         }
         bot.stop();
+        if (leaderboards != null) {
+            leaderboards.stop();
+        }
         api.stop();
         Log.info("Stopped.");
         System.exit(0);
@@ -253,23 +277,47 @@ public final class AssistantServer {
                 (long) (config.monthlyBudgetUsd / Pricing.cost(config.model, warm, config.prices)));
     }
 
-    /**
-     * The duel statistics, if {@code database.json} says where they are kept. The table is made on
-     * the first start; a database that does not answer leaves the rest of the server running.
-     */
-    private static DuelService duelService(Path dir, Clock clock) {
+    /** The way to the database {@code database.json} names, or {@code null} while it names none. */
+    private static DuelStore.Connections database(Path dir) {
         DuelDatabase.Settings settings = DuelDatabase.load(dir);
-        if (!settings.configured()) {
-            Log.info("Duel statistics: off (fill in " + dir.resolve(DuelDatabase.FILE).toAbsolutePath() + " to keep them).");
+        if (settings.configured()) {
+            return DuelDatabase.connections(settings);
+        }
+        Log.info("Leaderboards and duel statistics: off (fill in " + dir.resolve(DuelDatabase.FILE).toAbsolutePath()
+                + " to keep them).");
+        return null;
+    }
+
+    /**
+     * The leaderboards, kept in the database by one thread of their own; it makes their tables and,
+     * if the database does not answer, tries again by itself.
+     */
+    private static LeaderboardCollector leaderboards(DuelStore.Connections database, Clock clock) {
+        if (database == null) {
+            return null;
+        }
+        HttpTransport transport = new HttpTransport();
+        LeaderboardCollector collector = new LeaderboardCollector(new LeaderboardStore(database),
+                LeaderboardCollector.live(new LokaApi(transport), new EldritchApi(transport)), clock, 1000);
+        Log.info("Leaderboards: kept in " + database);
+        collector.start();
+        return collector;
+    }
+
+    /**
+     * The duel statistics. The table is made on the first start; a database that does not answer
+     * leaves the rest of the server running.
+     */
+    private static DuelService duelService(DuelStore.Connections database, Clock clock) {
+        if (database == null) {
             return new DuelService(null, clock);
         }
-        DuelStore.Connections connections = DuelDatabase.connections(settings);
-        DuelStore store = new DuelStore(connections);
+        DuelStore store = new DuelStore(database);
         try {
             store.createTables();
-            Log.info("Duel statistics: kept in " + connections);
+            Log.info("Duel statistics: kept in " + database);
         } catch (java.sql.SQLException e) {
-            Log.warn("Duel statistics: the database at " + connections + " did not answer (" + e.getMessage()
+            Log.warn("Duel statistics: the database at " + database + " did not answer (" + e.getMessage()
                     + "). Check database.json; duels reported meanwhile are refused.");
         }
         return new DuelService(store, clock);

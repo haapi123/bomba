@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 /**
- * Where the duel statistics are kept: a MySQL or MariaDB database, as a game panel creates one —
+ * Where the leaderboards and the duel statistics are kept: a MySQL or MariaDB database, as a game panel creates one —
  * on Pterodactyl (and so icehost) the server's <b>Databases</b> tab. Its details go in
  * {@code database.json} next to {@code assistant.json}, never in the mod: the mod talks only to
  * this server, and only this server talks to the database.
@@ -166,8 +166,8 @@ final class DuelDatabase {
     }
 
     /**
-     * Reads {@code database.json}; with none, writes an empty one to fill in and returns it, so the
-     * statistics stay off until it is filled.
+     * Reads {@code database.json}; with none, writes an empty one to fill in and returns it, so both
+     * stay off until it is filled.
      */
     static Settings load(Path dir) {
         Path file = dir.resolve(FILE);
@@ -190,7 +190,7 @@ final class DuelDatabase {
         }
         if (!existed) {
             Json.write(file, settings);
-            Log.info("Wrote an empty " + file.toAbsolutePath() + ": fill it in to keep duel statistics.");
+            Log.info("Wrote an empty " + file.toAbsolutePath() + ": fill it in to keep the leaderboards and duel statistics.");
         }
         return settings;
     }

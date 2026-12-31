@@ -134,7 +134,8 @@ public class BetterLokaClient implements ClientModInitializer {
         // Loka's battle archive is the only place a career splits by format. Built on demand rather
         // than at startup — it is 77 MB the first time — and kept once built.
         battleIndex = new BattleIndex(loka, configDir().resolve("battle-index.json"));
-        leaderboards = new com.betterloka.stats.Leaderboards(arenaStats, battleIndex,
+        leaderboards = new com.betterloka.stats.Leaderboards(
+                new com.betterloka.stats.ServerBoards(() -> assistant().leaderboards()), arenaStats, battleIndex,
                 new com.betterloka.stats.MonthCharges(eldritch, configDir().resolve("month-charges.json")), elo, loka,
                 transport.backgroundExecutor(), transport.bulkExecutor());
         // What the Player Finder's "Nemesis of" and "Previously known as" kept, before both went.
