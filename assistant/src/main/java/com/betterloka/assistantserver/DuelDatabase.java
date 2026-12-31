@@ -1,23 +1,21 @@
 package com.betterloka.assistantserver;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 
 /**
  * Where the leaderboards and the duel statistics are kept: a MySQL or MariaDB database, as a game panel creates one —
  * on Pterodactyl (and so icehost) the server's <b>Databases</b> tab. Its details go in
- * {@code database.json} next to {@code assistant.json}, never in the mod: the mod talks only to
+ * the {@code leaderboardDatabase} part of {@code betterloka-server.json}, never in the mod: the mod talks only to
  * this server, and only this server talks to the database.
  */
 final class DuelDatabase {
-    static final String FILE = "database.json";
-
-    /** {@code database.json}, filled in from what the panel shows for the database. */
+    /** That part of the file, filled in from what the panel shows for the database. */
     static final class Settings {
         /** The panel's "Endpoint": the database host, with or without {@code :port}. */
         public String host = "";
@@ -35,6 +33,25 @@ final class DuelDatabase {
         boolean configured() {
             Settings at = resolved();
             return !at.host.isBlank() && !at.name.isBlank() && !at.user.isBlank();
+        }
+
+        /** What is still to be filled in, by the names the file has for it. */
+        List<String> missing() {
+            Settings at = resolved();
+            List<String> missing = new ArrayList<>();
+            if (at.host.isBlank()) {
+                missing.add("host");
+            }
+            if (at.name.isBlank()) {
+                missing.add("name");
+            }
+            if (at.user.isBlank()) {
+                missing.add("user");
+            }
+            if (at.password.isEmpty()) {
+                missing.add("password");
+            }
+            return missing;
         }
 
         /**
@@ -163,36 +180,6 @@ final class DuelDatabase {
     }
 
     private DuelDatabase() {
-    }
-
-    /**
-     * Reads {@code database.json}; with none, writes an empty one to fill in and returns it, so both
-     * stay off until it is filled.
-     */
-    static Settings load(Path dir) {
-        Path file = dir.resolve(FILE);
-        boolean existed = Files.exists(file);
-        Settings settings = Json.read(file, Settings.class, Settings::new);
-        if (settings.host == null) {
-            settings.host = "";
-        }
-        if (settings.name == null) {
-            settings.name = "";
-        }
-        if (settings.user == null) {
-            settings.user = "";
-        }
-        if (settings.password == null) {
-            settings.password = "";
-        }
-        if (settings.jdbcUrl == null) {
-            settings.jdbcUrl = "";
-        }
-        if (!existed) {
-            Json.write(file, settings);
-            Log.info("Wrote an empty " + file.toAbsolutePath() + ": fill it in to keep the leaderboards and duel statistics.");
-        }
-        return settings;
     }
 
     /** Connections to the database in {@code settings}. Their errors never carry the password. */

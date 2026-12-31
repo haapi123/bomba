@@ -31,6 +31,9 @@ betterloka-bot.json
 betterloka-bot-state.json
 betterloka-community.json
 
+# The server's settings since 0.69: the API key, the bot token and the database login in one file
+betterloka-server.json
+assistant/betterloka-server.json
 # Assistant server: its key, config and state live next to the jar, never in git
 api-key.txt
 assistant.json

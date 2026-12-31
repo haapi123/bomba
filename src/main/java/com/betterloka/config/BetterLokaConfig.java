@@ -127,19 +127,16 @@ public final class BetterLokaConfig {
 
     /** Whether locks are in force at all; nothing is locked until the player locks it. */
     private boolean slotLockEnabled = true;
-    /** Inventory slots locked by their place: 0–8 the hotbar, 9–35 the rest, 36–39 armour, 40 the offhand. */
+    /** The locked inventory slots, by their place: 0–8 the hotbar, 9–35 the rest, 36–39 armour, 40 the offhand. */
     private java.util.List<Integer> lockedSlots = new java.util.ArrayList<>();
-    /** Items locked wherever they are. */
+    /**
+     * Read only: what the key locked before 0.69, when it locked items rather than slots. Turned into
+     * locks on their slots by {@code SlotLock.moveOldItemLocks}, then empty for good.
+     */
     private java.util.List<LockedItem> lockedItems = new java.util.ArrayList<>();
 
-    /**
-     * An item the player has locked.
-     *
-     * @param key  what tells it from other items; see {@code com.betterloka.slotlock.ItemKey}
-     * @param item its id, for its picture in the list
-     * @param name what it was called when it was locked
-     */
-    public record LockedItem(String key, String item, String name) {
+    /** An old item lock: {@code key} is what tells it from other items, see {@code ItemKey}. */
+    public record LockedItem(String key) {
     }
 
     // --- Duels Bind ---
@@ -235,29 +232,23 @@ public final class BetterLokaConfig {
         return lockedSlots == null ? 0 : lockedSlots.size();
     }
 
-    public java.util.List<LockedItem> lockedItems() {
-        return lockedItems == null ? java.util.List.of() : java.util.Collections.unmodifiableList(lockedItems);
+    /** The keys of the items locked before 0.69 whose slots are still to be found. */
+    public java.util.List<String> oldItemLocks() {
+        return lockedItems == null ? java.util.List.of() : lockedItems.stream()
+                .filter(item -> item != null && item.key() != null).map(LockedItem::key).toList();
     }
 
-    public void lockItem(LockedItem item) {
-        unlockItem(item.key());
-        lockedItems.add(item);
+    /** For the dev harness: a lock as versions before 0.69 wrote them. */
+    public void devOldItemLock(String key) {
+        lockedItems = new java.util.ArrayList<>(java.util.List.of(new LockedItem(key)));
+    }
+
+    public void forgetOldItemLocks() {
+        lockedItems = new java.util.ArrayList<>();
         save();
     }
 
-    /** @return whether it was locked */
-    public boolean unlockItem(String key) {
-        if (lockedItems == null) {
-            lockedItems = new java.util.ArrayList<>();
-        }
-        boolean removed = lockedItems.removeIf(item -> item == null || item.key() == null || item.key().equals(key));
-        if (removed) {
-            save();
-        }
-        return removed;
-    }
-
-    /** Takes every lock off, slots and items. */
+    /** Takes every lock off. */
     public void clearLocks() {
         lockedSlots = new java.util.ArrayList<>();
         lockedItems = new java.util.ArrayList<>();

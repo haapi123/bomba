@@ -19,33 +19,67 @@ Player (BetterLoka)  ──►  this server  ──►  Claude API
 The API key lives only here. It is never in the mod: anyone can unpack a jar, and a key in it would
 be spent by strangers.
 
-## Przejście z dwóch jarów na jeden (po polsku)
+## Jeden plik ustawień: `betterloka-server.json` (po polsku)
 
-Od wersji 0.68 zamiast `betterloka-bot-….jar` i `betterloka-assistant-….jar` jest jeden plik:
-**`betterloka-server.jar`**. Ustawienia i dane zostają te same.
+Od wersji 0.69 wszystkie ustawienia serwera są w jednym pliku, który **tworzy się sam przy pierwszym
+starcie** obok jara:
+
+| Część pliku | Co tam wpisać | Dawniej |
+| --- | --- | --- |
+| `leaderboardDatabase` | baza danych na leaderboard: `host`, `name`, `user`, `password` | `database.json` |
+| `claudeApiKey` | klucz do Claude; bez niego Loka Assistant w modzie nie odpowiada | `api-key.txt` |
+| `discordBot` | bot od upadłych townów: `botToken`, `webhookUrl` albo `channelId`, `roleId` | `betterloka-bot.json` |
+| `assistant` | asystent: `admins`, budżet, `discordQuestions` | `assistant.json` |
+
+**Stare pliki przepisują się same.** Jeśli leżą w tym samym folderze co jar, serwer przy starcie
+przenosi z nich wszystko do części, które są jeszcze puste, i pisze w konsoli, co wziął. Starych
+plików nie zmienia ani nie kasuje; od tej pory liczy się tylko `betterloka-server.json`.
+
+### Przejście z dwóch starych jarów
 
 1. **Zatrzymaj** serwer (i bota, jeśli chodził osobno).
-2. Usuń oba stare jary, wrzuć `betterloka-server.jar`. Pozostałych plików nie ruszaj.
+2. Usuń oba stare jary (`betterloka-bot-….jar`, `betterloka-assistant-….jar`), wrzuć
+   `betterloka-server.jar`. Pozostałych plików nie ruszaj.
 3. Jeśli bot chodził w innym folderze, przenieś do folderu serwera `betterloka-bot.json`,
    `betterloka-bot-state.json`, `betterloka-community.json` i `betterloka-bot-month.json`.
-4. W **Startup** na panelu ustaw nazwę jara na `betterloka-server.jar`.
-5. Uzupełnij `database.json` (sekcja „Baza danych”), jeśli jeszcze jest pusty, i uruchom serwer.
+4. W **Startup** na panelu ustaw nazwę jara na `betterloka-server.jar`. Bez tego panel dalej
+   uruchamia stary jar.
+5. Uruchom serwer. Otwórz `betterloka-server.json`, uzupełnij to, czego brakuje (najpewniej
+   `leaderboardDatabase`), zapisz i uruchom serwer jeszcze raz.
 
-Nazwa pliku nie ma numeru wersji, więc przy następnych aktualizacjach wystarczy podmienić plik.
+W konsoli pojawia się lista, co działa, a czego brakuje:
+
+```
+What is on, from /home/container/betterloka-server.json:
+  Loka Assistant, translator: ON
+  Fallen-town alerts:         ON
+  Questions on Discord:       OFF - needs "discordBot" botToken and "assistant" discordQuestions channelId
+  Leaderboards, in database:  OFF - fill in "leaderboardDatabase": host, name, user, password
+  Port:                       40076, the one the mod connects to (ent-8.icehost.pl:40076)
+```
+
+Mod łączy się zawsze z `ent-8.icehost.pl:40076`. Jeśli przy **Port** jest ostrzeżenie, serwer chodzi na
+innym porcie i mod do niego nie trafi: ustaw w panelu ten port albo podaj nowy adres do zmiany w modzie.
+
+Literówka w pliku (np. brak przecinka) zatrzymuje start: konsola podaje linijkę, a plik zostaje taki,
+jaki był.
+
+Nazwa jara nie ma numeru wersji, więc przy następnych aktualizacjach wystarczy podmienić plik.
 
 ## Quick start (po polsku)
 
 1. Zainstaluj **Javę 21 lub nowszą** (np. Adoptium Temurin). Minecraftowa Java z launchera się nie liczy.
-2. Zrób pusty folder, wrzuć do niego `betterloka-server.jar`.
+2. Zrób pusty folder, wrzuć do niego `betterloka-server.jar` i uruchom raz (`java -jar
+   betterloka-server.jar`, potem `stop`): powstanie `betterloka-server.json`.
 3. Załóż konto API na **platform.claude.com**, doładuj kredyty (wyłącz auto-doładowanie: wtedy
-   więcej, niż wpłacisz, nie wydasz) i utwórz klucz. Zapisz go w tym folderze w pliku
-   **`api-key.txt`** (sam klucz, jedna linijka). Nikomu go nie wysyłaj i nie wklejaj na czat.
+   więcej, niż wpłacisz, nie wydasz) i utwórz klucz. Wpisz go w `betterloka-server.json` jako
+   **`claudeApiKey`**. Nikomu go nie wysyłaj i nie wklejaj na czat.
 4. Zbuduj bazę wiedzy (raz, ok. 15 min czytania stron + kilka minut pisania):
    ```
    java -jar betterloka-server.jar build-kb
    ```
    Przed wydaniem pieniędzy pokaże szacowany koszt i zapyta „yes”.
-5. Wpisz swój UUID Minecrafta do `admins` w `assistant.json` (bez dziennego limitu pytań).
+5. Wpisz swój UUID Minecrafta do `admins` w części `assistant` (bez dziennego limitu pytań).
    Odpowiedzi graczy zatwierdza się na Discordzie (sekcja niżej); mod od 0.45.1 nie ma już zakładki
    do zatwierdzania.
 6. Uruchom:
@@ -65,13 +99,13 @@ Ten sam jar uruchamia też **bota od upadłych townów** (`/check` też działa)
 Pterodactyl wystarczy **jeden serwer**. Bot i asystent używają jednego połączenia z Discordem.
 
 1. **Bot na Discordzie** (jeśli jeszcze go nie masz): discord.com/developers/applications →
-   New Application → **Bot** → Reset Token. Token wklej do **`betterloka-bot.json`** jako
-   `botToken` (plik tworzy się sam przy pierwszym starcie). Tokenu nie wysyłaj nikomu. Wyłącz tam
+   New Application → **Bot** → Reset Token. Token wklej do **`betterloka-server.json`**,
+   w części `discordBot`, jako `botToken`. Tokenu nie wysyłaj nikomu. Wyłącz tam
    **Public Bot**, żeby tylko Ty mogłeś go dodawać do serwerów.
 2. **Zaproszenie**: OAuth2 → URL Generator → zaznacz `bot` i `applications.commands`, uprawnienia:
    View Channels, Send Messages, Embed Links. Otwórz link i dodaj bota na swój serwer.
 3. **Kanał i rangi**: włącz Ustawienia → Zaawansowane → Tryb dewelopera. Prawy klik na kanał →
-   Kopiuj ID kanału, prawy klik na rangę → Kopiuj ID roli. Wpisz w `assistant.json`:
+   Kopiuj ID kanału, prawy klik na rangę → Kopiuj ID roli. Wpisz w części `assistant`:
    ```json
    "discordQuestions": {
      "channelId": "ID kanału z pytaniami",
@@ -85,9 +119,9 @@ Pterodactyl wystarczy **jeden serwer**. Bot i asystent używają jednego połąc
    - **approveRoleIds**: zatwierdzają, poprawiają i odrzucają (także propozycje graczy z gry), a ich
      własne odpowiedzi trafiają od razu do bazy. Administratorzy serwera Discord mogą to samo.
    - **pingRoleId** (opcjonalnie): ranga pingowana przy każdym nowym pytaniu.
-4. **Bot od townów**: w `betterloka-bot.json` zostaw swój `webhookUrl` i `roleId` jak dotąd (albo
-   zamiast webhooka podaj `channelId`). Jeśli bot chodził wcześniej gdzie indziej, **wyłącz go tam** i
-   przenieś `betterloka-bot.json` oraz `betterloka-bot-state.json` do folderu asystenta. Dwa
+4. **Bot od townów**: w części `discordBot` wpisz `webhookUrl` i `roleId` (albo zamiast webhooka
+   podaj `channelId`). Jeśli bot chodził wcześniej gdzie indziej, **wyłącz go tam** i
+   przenieś `betterloka-bot.json` oraz `betterloka-bot-state.json` do folderu serwera. Dwa
    programy z tym samym tokenem podbierałyby sobie kliknięcia, a alerty szłyby podwójnie.
 5. Uruchom ponownie. W konsoli zobaczysz `Unanswered questions go to Discord channel ...` i
    `Watching Loka every 30s`.
@@ -114,26 +148,29 @@ jara moda ani do graczy. (W tej samej bazie jest tabela statystyk dueli ze stars
    - **Połączenia od**: `%` (serwer w kontenerze panelu nie ma stałego adresu; hasło jest długie i
      losowe).
 2. Po utworzeniu panel pokaże **Endpoint** (host:port), **Nazwę** (z przedrostkiem), **Użytkownika**
-   i **Hasło** (ikonka oka). Wpisz je do **`database.json`** w folderze serwera (plik tworzy się sam,
-   pusty, przy pierwszym starcie 0.58):
+   i **Hasło** (ikonka oka). Wpisz je do **`betterloka-server.json`**, w części
+   `leaderboardDatabase`:
    ```json
-   {
+   "leaderboardDatabase": {
      "host": "Endpoint z panelu, np. 123.45.67.89:3306",
+     "port": 3306,
      "name": "s1234_betterloka",
      "user": "u1234_abcdef",
-     "password": "hasło z panelu"
+     "password": "hasło z panelu",
+     "jdbcUrl": ""
    }
    ```
-   Hasła nie wysyłaj nikomu i nie wklejaj na czat. Plik `database.json` zostaje tylko na serwerze.
+   (Port dopisany w `host` po dwukropku wygrywa z `port`.)
+   Hasła nie wysyłaj nikomu i nie wklejaj na czat. Plik zostaje tylko na serwerze.
 
    Zamiast czterech pól można wkleić „JDBC Connection String” z panelu (okienko pod ikonką oka),
    tak jak go pokazuje — `jdbc:mysql://użytkownik:hasło@host:port/nazwa`:
    ```json
-   { "jdbcUrl": "jdbc:mysql://u1234_abcdef:hasło@ent-8.icehost.pl:5891/s1234_betterloka" }
+   "jdbcUrl": "jdbc:mysql://u1234_abcdef:hasło@ent-8.icehost.pl:5891/s1234_betterloka"
    ```
    Serwer rozbiera go na części i łączy się sterownikiem MariaDB; hasła nigdy nie wypisuje w konsoli.
-3. Uruchom serwer ponownie. W konsoli: `Leaderboards: kept in jdbc:mariadb://…` — tabele tworzą się
-   same. Komenda `status` pokazuje, ile już zebrano. Bez `database.json` leaderboard na serwerze jest
+3. Uruchom serwer ponownie. W konsoli: `Leaderboards, in database: ON` — tabele tworzą się
+   same; `NOT WORKING` podaje, co baza odpowiedziała (np. złe hasło). Komenda `status` pokazuje, ile już zebrano. Bez bazy leaderboard na serwerze jest
    wyłączony, a mod liczy go sam, powoli, jak dotąd.
 
 ## Commands
@@ -146,7 +183,7 @@ jara moda ani do graczy. (W tej samej bazie jest tabela statystyk dueli ze stars
 | `distill` | Writes the knowledge base `kb/generated/*.md` from `sources/` with Claude. Shows the estimated cost and asks first (`--yes` skips the question). Parts already written are not paid for twice. |
 | `ask "…"` | One question from the console, with its cost. |
 | `kb-info` | How big the knowledge base is and what a question costs. |
-| `--check <town>`, `--list`, `--test`, `--once`, `--simulate`, `--simulate-ping` | The Discord bot's own switches, from when it had a jar of its own; they need the folder's `betterloka-bot.json`. |
+| `--check <town>`, `--list`, `--test`, `--once`, `--simulate`, `--simulate-ping` | The Discord bot's own switches, from when it had a jar of its own; they read the `discordBot` part of `betterloka-server.json`. |
 
 Options: `--dir <folder>` (default: the current folder), `--yes`, `--demo`.
 
@@ -186,7 +223,7 @@ ways, none of which needs a restart (the folder is looked at again every ten sec
 
 ## Answering on Discord
 
-With `discordQuestions.channelId` set and a bot token in `betterloka-bot.json`, every open question
+With `discordQuestions.channelId` set and a `botToken` in the `discordBot` part, every open question
 is posted to that channel with an **Answer** button (and **Dismiss question**). Answer opens a form
 with the question filled in (it can be corrected) and a box for the answer.
 
@@ -208,15 +245,23 @@ with the question filled in (it can be corrected) and a box for the answer.
 
 ## One process for the assistant and the fallen-town bot
 
-`serve` also runs the [fallen-town bot](../bot/README.md) from `betterloka-bot.json` in the same
-folder (written on first start), so a panel that runs one program per server hosts both. They share
+`serve` also runs the [fallen-town bot](../bot/README.md) from the `discordBot` part of
+`betterloka-server.json`, so a panel that runs one program per server hosts both. They share
 one Discord gateway connection: Discord hands each click to one connection, so two programs with the
 same token would take each other's. Without a webhook or channel for it, the town watch stays off with
 a line saying why and the assistant carries on.
 
-## Settings — `assistant.json`
+## Settings — `betterloka-server.json`
 
-Written with defaults on first start.
+One file, written on the first start with everything in it, in four parts: `leaderboardDatabase`
+([below](#the-database-and-duel-statistics--leaderboarddatabase)), `claudeApiKey` (`ANTHROPIC_API_KEY`
+in the environment wins), `discordBot` ([its README](../bot/README.md)) and `assistant`, the table here.
+Settings a newer version adds are written into it on the next start; what you typed is never changed.
+A file with a typo stops the start with the line it is on, and is left as it was.
+
+Up to 0.68 these were `database.json`, `api-key.txt`, `betterloka-bot.json` and `assistant.json`. Each
+start takes over whatever those hold into a part that has nothing filled in yet, says so, and leaves
+the old files alone; a part with something in it is never overwritten.
 
 | Key | Default | |
 | --- | --- | --- |
@@ -235,7 +280,7 @@ Written with defaults on first start.
 | `concurrentAnswers` | `4` | Claude calls at once; the rest wait. |
 | `admins` | `[]` | Minecraft UUIDs (or names) with no daily question limit. (Mods before 0.45.1 also showed them an in-game Review tab.) |
 | `discordWebhookUrl` | `""` | Optional. Treat it as a secret. |
-| `discordQuestions` | | `channelId`, `answerRoleIds`, `approveRoleIds`, `pingRoleId`, `language` (`en`, the default, or `pl`): see *Answering on Discord*. Added to an older `assistant.json` on start. |
+| `discordQuestions` | | `channelId`, `answerRoleIds`, `approveRoleIds`, `pingRoleId`, `language` (`en`, the default, or `pl`): see *Answering on Discord*. |
 | `skipMojangCheck` | `false` | **Testing only**: trusts any name. Anyone could then pose as anyone. |
 | `trustForwardedFor` | `false` | Behind Caddy/nginx on the same machine. |
 | `crawl` | | What `crawl` reads and how politely: `userAgent`, `delayMillis` (1200), `site`, `forum`, `forumIds` (`[5]`, the announcements), `maxForumThreads`, `wiki`, `maxWikiPages`. |
@@ -272,7 +317,7 @@ thousand lines cost around two cents.
 
 ## Leaderboards
 
-With a database set (`database.json`, below), one thread keeps the mod's Leaderboard up to date:
+With a database set (`leaderboardDatabase`, below), one thread keeps the mod's Leaderboard up to date:
 
 - **Kills** from Loka's battle archive (`api.lokamc.com/battlezones`), Conquest and RIVI apart, only
   for players who took part;
@@ -304,7 +349,7 @@ Leaderboard is open; with no answer, or one three hours old, it works the board 
 The ranked potion ladder is not here: Loka's ladder site refuses hosting companies (HTTP 403), so the
 mod reads that one itself, in one request.
 
-## The database, and duel statistics — `database.json`
+## The database, and duel statistics — `leaderboardDatabase`
 
 `POST /v1/duels/report` keeps one duel as the reporting player's mod counted it; `POST
 /v1/duels/player` with `{"uuid": …}` returns what has been seen of a player. Both need the login, so
@@ -325,7 +370,7 @@ counts say "duels" and "players" for that.
 Limits: 40 reports an hour and 300 a day per account; a report must look like a duel (a time within
 the last three days, no more crits than hits, a real Minecraft name, and so on) or it is refused.
 
-`database.json` takes `host` (the panel's endpoint, with or without `:port`), `port`, `name`, `user`
+`leaderboardDatabase` takes `host` (the panel's endpoint, with or without `:port`), `port`, `name`, `user`
 and `password`, or instead the panel's JDBC connection string in `jdbcUrl`
 (`jdbc:mysql://user:password@host:port/name`, also accepted pasted into `host`), which is taken
 apart; separate fields win over it. The server connects with the MariaDB driver it ships with, which
@@ -345,8 +390,7 @@ limits hang on the verified UUID, and admins are recognised by it.
 
 | Path | |
 | --- | --- |
-| `assistant.json` | Settings. |
-| `api-key.txt` | The Claude API key (or set `ANTHROPIC_API_KEY`). Never commit or share it. |
+| `betterloka-server.json` | Every setting, with the Claude API key, the bot token and the database's password in it. A secret: never commit or share it. |
 | `kb/` | The knowledge base. `betterloka.md` (written on first start: the mod and the important places), `generated/` (from `distill`), `community.md` (approved answers), and anything you add. |
 | `sources/` | What `crawl` read, one page per file. |
 | `data/ledger.json` | Spending this month and today, and each player's counts today. |
@@ -355,10 +399,9 @@ limits hang on the verified UUID, and admins are recognised by it.
 | `data/secret.key` | Signs the tickets. Deleting it logs everyone out. |
 | `data/distill/` | `distill`'s notes, so a rerun only pays for what changed. |
 | `data/discord-questions.json` | Which Discord message shows which question and proposal. |
-| `betterloka-bot.json` | The fallen-town bot's settings, and the bot token the Discord questions use. A secret. |
 | `betterloka-bot-state.json` | Fallen towns already announced, and Loka's deleted-town listing as last read, so a restart asks Loka only for its count (one small request) instead of reading its forty-odd pages again. |
 | `betterloka-bot-month.json` | The stat channels' tally of this month's battles, so a restart reads only the battles newer than it. |
-| `database.json` | Where the leaderboards and the duel statistics are kept: the database's host, name, user and password. A secret. |
+| `assistant.json`, `api-key.txt`, `betterloka-bot.json`, `database.json` | From before 0.69: taken over into `betterloka-server.json` once, then not read. |
 
 ## Where the knowledge comes from
 
@@ -388,7 +431,7 @@ Anything that runs Java 21 and has one open TCP port will do:
   For HTTPS, put Caddy in front (`reverse_proxy 127.0.0.1:8787`) and set `trustForwardedFor`.
 - **A game-server panel** (Pterodactyl and the like) with a Java or "generic" image: upload the jar,
   its start command is `java -jar betterloka-server.jar`, and the port the panel assigns arrives in
-  `SERVER_PORT`. Its console takes `status` and `stop`. Upload `api-key.txt` through the panel's file
+  `SERVER_PORT`. Its console takes `status` and `stop`. Fill in `betterloka-server.json` in the panel's file
   manager. Use its own server, not one that already runs your Minecraft world. The fallen-town bot
   runs in the same process, so it needs no server of its own.
 

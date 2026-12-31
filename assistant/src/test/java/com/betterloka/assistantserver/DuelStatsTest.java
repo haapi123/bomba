@@ -148,13 +148,13 @@ class DuelStatsTest {
     }
 
     @Test
-    void withoutADatabaseItSaysSo(@TempDir Path dir) {
+    void withoutADatabaseItSaysSo() {
         DuelService off = new DuelService(null, Clock.systemUTC());
         assertFalse(off.enabled());
         assertEquals("duels_off", off.player(new JsonObject()).body().get("error").getAsString());
-        DuelDatabase.Settings settings = DuelDatabase.load(dir);
+        DuelDatabase.Settings settings = new DuelDatabase.Settings();
         assertFalse(settings.configured());
-        assertTrue(Files.exists(dir.resolve(DuelDatabase.FILE)), "an empty file to fill in");
+        assertEquals(java.util.List.of("host", "name", "user", "password"), settings.missing());
         settings.host = "db.example.net:3307";
         settings.name = "s1_betterloka";
         settings.user = "u1_abc";

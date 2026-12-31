@@ -8,8 +8,8 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -23,12 +23,15 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
- * Slot Lock: keeps what the player has locked from being thrown away or put in a chest by mistake.
+ * Slot Lock: keeps what is in the slots the player has locked from being thrown away or put in a chest
+ * by mistake. The key and the settings page put on the same lock, through {@link #set}.
  *
  * <p>All it ever does is leave the player's own click or key press unsent. It never moves an item,
  * clicks a slot or sends anything of its own, and it looks only at the player's own inventory.
@@ -39,7 +42,6 @@ public final class SlotLock {
     public static final int OFFHAND = Inventory.SLOT_OFFHAND;
     public static final int SLOTS = OFFHAND + 1;
 
-    public static final int ITEM_COLOR = 0xFF7FD8FF;
     private static final long TELL_EVERY_MILLIS = 400;
 
     private static SlotLock instance;
@@ -68,47 +70,48 @@ public final class SlotLock {
 
     // --- what is locked ---
 
-    public boolean itemLocked(ItemStack stack) {
-        if (stack.isEmpty() || config.lockedItems().isEmpty()) {
-            return false;
-        }
-        String id = ItemKey.id(stack);
-        String key = null;
-        for (BetterLokaConfig.LockedItem item : config.lockedItems()) {
-            if (item == null || !id.equals(item.item())) {
-                continue;
-            }
-            if (key == null) {
-                key = ItemKey.of(stack);
-            }
-            if (key.equals(item.key())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** For the settings page: whether an item is one of those locked with the key. */
-    public static boolean isItemLocked(ItemStack stack) {
-        return instance != null && instance.itemLocked(stack);
-    }
-
-    /** A picture for a locked item. */
-    public static ItemStack icon(BetterLokaConfig.LockedItem item) {
-        Identifier id = item.item() == null ? null : Identifier.tryParse(item.item());
-        return id == null ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.ITEM.getValue(id));
+    /** Whether a place in the player's inventory is locked and has something in it. */
+    private boolean held(Player player, int place) {
+        return config.slotLocked(place) && !player.getInventory().getItem(place).isEmpty();
     }
 
     private boolean locked(Player player, InteractionHand hand) {
-        int slot = hand == InteractionHand.OFF_HAND ? OFFHAND : player.getInventory().getSelectedSlot();
-        ItemStack stack = player.getItemInHand(hand);
-        return config.slotLockEnabled() && !stack.isEmpty() && (config.slotLocked(slot) || itemLocked(stack));
+        return config.slotLockEnabled()
+                && held(player, hand == InteractionHand.OFF_HAND ? OFFHAND : player.getInventory().getSelectedSlot());
+    }
+
+    /**
+     * Until 0.69 the key locked an item wherever it was, apart from the slots. Those locks become slot
+     * locks once, on the slots their items are in.
+     */
+    public void moveOldItemLocks() {
+        Player player = Minecraft.getInstance().player;
+        if (config.oldItemLocks().isEmpty() || player == null || player.getInventory().isEmpty()) {
+            return;
+        }
+        Set<String> keys = new HashSet<>(config.oldItemLocks());
+        for (int place = 0; place < SLOTS; place++) {
+            ItemStack stack = player.getInventory().getItem(place);
+            if (!stack.isEmpty() && keys.contains(ItemKey.of(stack))) {
+                config.setSlotLocked(place, true);
+            }
+        }
+        config.forgetOldItemLocks();
     }
 
     /** The place of a menu's slot in the player's own inventory, or -1 if it is not one of theirs. */
     private static int own(Slot slot) {
-        return slot != null && slot.container instanceof Inventory && slot.getContainerSlot() >= 0
-                && slot.getContainerSlot() < SLOTS ? slot.getContainerSlot() : -1;
+        if (slot == null || !(slot.container instanceof Inventory)) {
+            return -1;
+        }
+        int place = slot.getContainerSlot();
+        Minecraft client = Minecraft.getInstance();
+        if (client.gui.screen() instanceof CreativeModeInventoryScreen creative && creative.isInventoryOpen()
+                && client.player != null && place >= 0 && place < client.player.inventoryMenu.slots.size()) {
+            // The creative inventory numbers its slots as the survival window does, not as the inventory.
+            place = client.player.inventoryMenu.slots.get(place).getContainerSlot();
+        }
+        return place >= 0 && place < SLOTS ? place : -1;
     }
 
     // --- the clicks ---
@@ -116,8 +119,7 @@ public final class SlotLock {
     /** Asked before a click in a container is sent. @return whether to leave it unsent */
     public static boolean stopsClick(int slotId, int button, ContainerInput input, Player player) {
         SlotLock lock = instance;
-        if (lock == null || !lock.config.slotLockEnabled()
-                || lock.config.lockedSlotCount() == 0 && lock.config.lockedItems().isEmpty()) {
+        if (lock == null || !lock.config.slotLockEnabled() || lock.config.lockedSlotCount() == 0) {
             return false;
         }
         boolean stops = LockRules.stops(LockRules.Action.valueOf(input.name()), lock.read(slotId, button, input, player));
@@ -133,8 +135,8 @@ public final class SlotLock {
         int place = own(slot);
         ItemStack in = slot == null ? ItemStack.EMPTY : slot.getItem();
         ItemStack carried = menu.getCarried();
-        ItemStack swapped = input == ContainerInput.SWAP && (button >= 0 && button < 9 || button == OFFHAND)
-                ? player.getInventory().getItem(button) : ItemStack.EMPTY;
+        boolean swapHeld = input == ContainerInput.SWAP && (button >= 0 && button < 9 || button == OFFHAND)
+                && held(player, button);
         boolean gathers = false;
         if (input == ContainerInput.PICKUP_ALL && !carried.isEmpty()) {
             for (Slot other : menu.slots) {
@@ -142,20 +144,27 @@ public final class SlotLock {
                 gathers |= at >= 0 && config.slotLocked(at) && ItemStack.isSameItemSameComponents(carried, other.getItem());
             }
         }
-        // What is picked up goes back to an empty slot when the window closes. Taken from the hotbar or
-        // the rows it leaves one behind; taken off as armour, it needs one there already.
-        boolean room = place < 36 || player.getInventory().getFreeSlot() >= 0;
-        return new LockRules.Click(slot == null, place >= 0, place >= 0 && !in.isEmpty() && config.slotLocked(place),
-                itemLocked(in), !carried.isEmpty(), itemLocked(carried), ItemStack.isSameItemSameComponents(carried, in),
-                carried.has(DataComponents.BUNDLE_CONTENTS) || in.has(DataComponents.BUNDLE_CONTENTS),
-                !swapped.isEmpty() && config.slotLocked(button), itemLocked(swapped), gathers,
-                menu instanceof InventoryMenu, room);
+        return new LockRules.Click(place >= 0 && !in.isEmpty() && config.slotLocked(place), !carried.isEmpty(),
+                ItemStack.isSameItemSameComponents(carried, in),
+                carried.has(DataComponents.BUNDLE_CONTENTS) || in.has(DataComponents.BUNDLE_CONTENTS), swapHeld, gathers);
     }
 
     /** Asked before the drop key throws what is in the hand. @return whether to leave it unthrown */
     public static boolean stopsDrop(Player player) {
         SlotLock lock = instance;
         if (lock == null || !lock.locked(player, InteractionHand.MAIN_HAND)) {
+            return false;
+        }
+        lock.tell();
+        return true;
+    }
+
+    /** Asked before the offhand key swaps the two hands. @return whether to leave them as they are */
+    public static boolean stopsHandSwap() {
+        SlotLock lock = instance;
+        Player player = Minecraft.getInstance().player;
+        if (lock == null || player == null || !LockRules.stopsHandSwap(lock.locked(player, InteractionHand.MAIN_HAND),
+                lock.locked(player, InteractionHand.OFF_HAND))) {
             return false;
         }
         lock.tell();
@@ -179,46 +188,55 @@ public final class SlotLock {
 
     // --- locking ---
 
-    /** The key, pressed in the world: locks what is in the hand, or lets it go. */
+    /** The key, pressed in the world: locks the slot in the hand, or lets it go. */
     public void toggleHeld() {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player != null) {
-            toggle(client.player.getMainHandItem());
+        Player player = Minecraft.getInstance().player;
+        if (player != null) {
+            toggle(player.getInventory().getSelectedSlot());
         }
     }
 
     /** The key, pressed over a slot of an open window. @return whether it did anything */
     public static boolean toggleHovered(Slot slot) {
-        SlotLock lock = instance;
-        if (lock == null || own(slot) < 0 || !slot.hasItem()) {
+        int place = own(slot);
+        if (instance == null || place < 0) {
             return false;
         }
-        lock.toggle(slot.getItem());
+        toggle(place);
         return true;
     }
 
-    private void toggle(ItemStack stack) {
-        Minecraft client = Minecraft.getInstance();
-        Component said;
-        if (stack.isEmpty()) {
-            said = Component.translatable("betterloka.slotlock.empty_hand").withStyle(ChatFormatting.GRAY);
-        } else {
-            String name = stack.getHoverName().getString();
-            String key = ItemKey.of(stack);
-            boolean unlocked = config.unlockItem(key);
-            if (!unlocked) {
-                config.lockItem(new BetterLokaConfig.LockedItem(key, ItemKey.id(stack), name));
-                // Locking something says the player wants it kept, whatever the switch was left at.
-                if (!config.slotLockEnabled()) {
-                    config.setSlotLockEnabled(true);
-                }
-            }
-            said = Component.translatable(unlocked ? "betterloka.slotlock.item_unlocked" : "betterloka.slotlock.item_locked",
-                    name).withStyle(unlocked ? ChatFormatting.GRAY : ChatFormatting.AQUA);
-            client.getSoundManager().play(SimpleSoundInstance.forUI(
-                    unlocked ? SoundEvents.IRON_TRAPDOOR_OPEN : SoundEvents.IRON_TRAPDOOR_CLOSE, 1.6F, 0.4F));
+    /** Locks a slot, or lets it go. @return whether it is locked now */
+    public static boolean toggle(int place) {
+        boolean locked = instance != null && !instance.config.slotLocked(place);
+        set(place, locked);
+        return locked;
+    }
+
+    /**
+     * The one way a slot is locked or let go: the key in the world, the key over a slot and a click on
+     * the settings page all come here, so all three do the same.
+     */
+    public static void set(int place, boolean locked) {
+        SlotLock lock = instance;
+        if (lock == null || lock.config.slotLocked(place) == locked) {
+            return;
         }
-        client.player.sendOverlayMessage(said);
+        lock.config.setSlotLocked(place, locked);
+        // Locking something says the player wants it kept, whatever the switch was left at.
+        if (locked && !lock.config.slotLockEnabled()) {
+            lock.config.setSlotLockEnabled(true);
+        }
+        Minecraft client = Minecraft.getInstance();
+        client.getSoundManager().play(SimpleSoundInstance.forUI(
+                locked ? SoundEvents.IRON_TRAPDOOR_CLOSE : SoundEvents.IRON_TRAPDOOR_OPEN, 1.6F, 0.4F));
+        if (client.player != null) {
+            ItemStack stack = client.player.getInventory().getItem(place);
+            String key = locked ? "betterloka.slotlock.locked" : "betterloka.slotlock.unlocked";
+            client.player.sendOverlayMessage((stack.isEmpty() ? Component.translatable(key + "_empty")
+                    : Component.translatable(key, stack.getHoverName().getString()))
+                    .withStyle(locked ? ChatFormatting.GOLD : ChatFormatting.GRAY));
+        }
     }
 
     // --- the padlocks ---
@@ -228,15 +246,13 @@ public final class SlotLock {
         SlotLock lock = instance;
         int place = own(slot);
         if (lock != null && place >= 0 && lock.config.slotLockEnabled()) {
-            lock.mark(context, slot.x, slot.y, place, slot.getItem());
+            lock.mark(context, slot.x, slot.y, place);
         }
     }
 
-    private void mark(GuiGraphicsExtractor context, int x, int y, int place, ItemStack stack) {
+    private void mark(GuiGraphicsExtractor context, int x, int y, int place) {
         if (config.slotLocked(place)) {
             padlock(context, x - 1, y - 1, HelperUi.GOLD);
-        } else if (itemLocked(stack)) {
-            padlock(context, x - 1, y - 1, ITEM_COLOR);
         }
     }
 
@@ -246,15 +262,13 @@ public final class SlotLock {
                 || client.gui.hud.isHidden()) {
             return;
         }
-        Inventory inventory = client.player.getInventory();
         int centre = context.guiWidth() / 2;
         int y = context.guiHeight() - 19;
         for (int i = 0; i < 9; i++) {
-            mark(context, centre - 88 + i * 20, y, i, inventory.getItem(i));
+            mark(context, centre - 88 + i * 20, y, i);
         }
-        ItemStack off = inventory.getItem(OFFHAND);
-        if (!off.isEmpty()) {
-            mark(context, client.player.getMainArm() == HumanoidArm.RIGHT ? centre - 117 : centre + 101, y, OFFHAND, off);
+        if (!client.player.getInventory().getItem(OFFHAND).isEmpty()) {
+            mark(context, client.player.getMainArm() == HumanoidArm.RIGHT ? centre - 117 : centre + 101, y, OFFHAND);
         }
     }
 

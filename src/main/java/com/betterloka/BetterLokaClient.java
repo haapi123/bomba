@@ -255,7 +255,7 @@ public class BetterLokaClient implements ClientModInitializer {
         // its screen after, so the coordinates win. Rebindable from Options -> Controls.
         coordsPositionKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.betterloka.coords_position", InputConstants.KEY_P, KEY_CATEGORY));
-        // K is free in vanilla. In the world it locks what is in the hand; over a slot, what is there.
+        // K is free in vanilla. In the world it locks the slot in the hand; in a window, the one under the pointer.
         slotLockKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.betterloka.slot_lock", InputConstants.KEY_K, KEY_CATEGORY));
         com.betterloka.slotlock.SlotLock slotLock = new com.betterloka.slotlock.SlotLock(config);
@@ -278,6 +278,7 @@ public class BetterLokaClient implements ClientModInitializer {
             while (glowstoneTimerKey.consumeClick()) {
                 toggleTimer(grindTimers.glowstone(), "betterloka.grind.tab.glowstone");
             }
+            slotLock.moveOldItemLocks();
             while (slotLockKey.consumeClick()) {
                 if (client.gui.screen() == null) {
                     slotLock.toggleHeld();
@@ -379,7 +380,7 @@ public class BetterLokaClient implements ClientModInitializer {
         return leaderboards;
     }
 
-    /** The key that locks an item; {@code null} before the game has started. */
+    /** The key that locks a slot; {@code null} before the game has started. */
     public static KeyMapping slotLockKey() {
         return slotLockKey;
     }

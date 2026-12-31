@@ -2524,17 +2524,26 @@ public final class DevDiagnostics {
             client().player.getInventory().setSelectedSlot(0);
             press(BetterLokaClient.slotLockKey().getDefaultKey().getValue());
         });
-        step(5, () -> check("key locks the held item", config.lockedItems().size() == 1));
+        step(5, () -> check("the key locks the slot in the hand", config.slotLocked(0) && config.lockedSlotCount() == 1));
         step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_Q));
-        step(10, () -> check("Q does not drop a locked item", !inv(0).isEmpty() && !serverInv(0).isEmpty()));
+        step(10, () -> check("Q does not drop from it", !inv(0).isEmpty() && !serverInv(0).isEmpty()));
         shot(2, "locks-hotbar");
         step(5, () -> client().player.getInventory().setSelectedSlot(2));
         step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_Q));
         step(10, () -> check("Q still drops an unlocked item", serverInv(2).getCount() == 63));
-        step(2, () -> config.setSlotLocked(1, true));
+        step(2, () -> com.betterloka.slotlock.SlotLock.set(1, true));
         step(2, () -> client().player.getInventory().setSelectedSlot(1));
         step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_Q));
-        step(10, () -> check("Q does not drop from a locked slot", serverInv(1).getCount() == 16));
+        step(10, () -> check("nor from a slot locked as the page does it", serverInv(1).getCount() == 16));
+
+        // F: neither hand's locked slot is emptied, and an unlocked one still swaps.
+        step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_F));
+        step(10, () -> check("F keeps a locked slot in place", serverInv(1).getCount() == 16 && serverInv(40).isEmpty()));
+        step(5, () -> client().player.getInventory().setSelectedSlot(3));
+        step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_F));
+        step(10, () -> check("F still swaps an unlocked one", serverInv(3).isEmpty() && serverInv(40).getCount() == 5));
+        step(5, () -> press(com.mojang.blaze3d.platform.InputConstants.KEY_F));
+        step(10, () -> check("and back", serverInv(3).getCount() == 5));
 
         step(5, () -> client().gameMode.useItemOn(client().player, net.minecraft.world.InteractionHand.MAIN_HAND,
                 new net.minecraft.world.phys.BlockHitResult(new net.minecraft.world.phys.Vec3(0.5, -59.5, 2.5),
@@ -2550,7 +2559,7 @@ public final class DevDiagnostics {
             clickSlot(menuSlot(1), 0, quick);
             clickSlot(menuSlot(3), 0, quick);
         });
-        step(10, () -> check("shift-click keeps the locked item and slot, moves the rest",
+        step(10, () -> check("shift-click keeps both locked slots, moves the rest",
                 !serverInv(0).isEmpty() && serverInv(1).getCount() == 16 && serverInv(3).isEmpty()));
         step(5, () -> {
             clickSlot(5, 0, swap);
@@ -2564,16 +2573,18 @@ public final class DevDiagnostics {
         });
         step(10, () -> check("neither thrown nor picked up", !serverInv(0).isEmpty() && serverInv(1).getCount() == 16
                 && client().player.containerMenu.getCarried().isEmpty()));
-        // The sword picked up: not into the chest, not outside, but into another of the player's slots.
+        // The slot locked with the key holds just as the one locked on the page: not even to another slot.
+        step(5, () -> clickSlot(menuSlot(0), 0, pickup));
+        step(10, () -> check("the slot locked with the key is not picked up from either",
+                client().player.containerMenu.getCarried().isEmpty() && !serverInv(0).isEmpty()));
+        // The key again lets it go.
         step(5, () -> {
+            com.betterloka.slotlock.SlotLock.toggle(0);
             clickSlot(menuSlot(0), 0, pickup);
-            clickSlot(8, 0, pickup);
-            clickSlot(-999, 0, pickup);
         });
-        step(10, () -> check("a held locked item goes neither into the chest nor outside",
-                client().player.containerMenu.getCarried().is(net.minecraft.world.item.Items.DIAMOND_SWORD)));
         step(5, () -> clickSlot(menuSlot(4), 0, pickup));
-        step(10, () -> check("but into another of the player's own slots", serverInv(4).is(net.minecraft.world.item.Items.DIAMOND_SWORD)));
+        step(10, () -> check("unlocked, it moves", serverInv(0).isEmpty()
+                && serverInv(4).is(net.minecraft.world.item.Items.DIAMOND_SWORD)));
         // Into an empty locked slot, and then not out of it.
         step(5, () -> {
             config.setSlotLocked(8, true);
@@ -2600,10 +2611,13 @@ public final class DevDiagnostics {
         });
         // The key over whatever slot the pointer is on; the harness's pointer rests mid-window.
         step(10, () -> {
-            int before = config.lockedItems().size();
-            boolean taken = client().gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(
-                    BetterLokaClient.slotLockKey().getDefaultKey().getValue(), 0, 0));
-            check("the key locks the item under the pointer", taken && config.lockedItems().size() == before + 1);
+            int before = config.lockedSlotCount();
+            var key = new net.minecraft.client.input.KeyEvent(BetterLokaClient.slotLockKey().getDefaultKey().getValue(), 0, 0);
+            boolean taken = client().gui.screen().keyPressed(key);
+            check("the key locks the slot under the pointer", taken && config.lockedSlotCount() == before + 1);
+            client().gui.screen().keyPressed(key);
+            check("and again lets it go", config.lockedSlotCount() == before);
+            client().gui.screen().keyPressed(key);
         });
         shot(10, "locks-inventory");
 
@@ -2614,8 +2628,32 @@ public final class DevDiagnostics {
             helper.devPage("slots");
         });
         shot(15, "locks-page");
-        step(2, () -> client().gui.screen().mouseScrolled(client().gui.screen().width / 2.0, 150, 0, -20));
-        shot(10, "locks-page-scrolled");
+        // A click on the picture, and the key over it, put on and take off the very same lock.
+        step(5, () -> {
+            var page = (com.betterloka.gui.LokaHelperScreen) client().gui.screen();
+            int[] at = page.devSlot(4);
+            var click = new net.minecraft.client.input.MouseButtonEvent(at[0], at[1], new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0));
+            page.mouseClicked(click, false);
+            page.mouseReleased(click);
+            check("a click on the page locks a slot", config.slotLocked(4));
+            clickSlot(menuSlot(4), 0, thrown);
+        });
+        step(10, () -> {
+            check("and nothing comes out of it", serverInv(4).is(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            com.betterloka.slotlock.SlotLock.toggleHovered(client().player.inventoryMenu.slots.get(36 + 4));
+            check("the key over it in the inventory lets it go", !config.slotLocked(4));
+            int before = config.lockedSlotCount();
+            client().gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(
+                    BetterLokaClient.slotLockKey().getDefaultKey().getValue(), 0, 0));
+            BetterLoka.LOGGER.info("DIAG check note the key over the page: {} -> {} locked", before, config.lockedSlotCount());
+        });
+        // What the key locked before 0.69 ends up on the slots its items are in.
+        step(2, () -> {
+            config.clearLocks();
+            config.devOldItemLock(com.betterloka.slotlock.ItemKey.of(inv(4)));
+        });
+        step(5, () -> check("an old item lock becomes a lock on its slot", config.slotLocked(4)
+                && config.lockedSlotCount() == 1 && config.oldItemLocks().isEmpty()));
         step(2, () -> ((com.betterloka.gui.LokaHelperScreen) client().gui.screen()).devPage("duels"));
         shot(10, "locks-duels");
         step(2, config::clearLocks);

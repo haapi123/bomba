@@ -20,14 +20,15 @@ Several towns in one sweep are batched into a single message, ten to a post, whi
 ## Running it
 
 The bot is part of [`betterloka-server.jar`](../assistant/README.md), with Loka Assistant and the
-leaderboards; it no longer has a jar of its own. It keeps the same `betterloka-bot.json` and state
-files in the server's folder. A config with nowhere to post turns the watch off with a line saying why
-and leaves the rest running.
+leaderboards; it no longer has a jar of its own. Its settings are the `discordBot` part of the
+server's one settings file, `betterloka-server.json`, and its state files are in the server's folder. With
+nowhere to post it leaves the watch off, with a line saying why, and the rest running.
 
 **Moving from `betterloka-bot-<version>.jar`:** stop it and delete the jar. If it ran in another
 folder, take `betterloka-bot.json`, `betterloka-bot-state.json`, `betterloka-community.json` and
-`betterloka-bot-month.json` along to the server's. Never run both: two copies with the same token
-would take each other's command clicks and post every fall twice.
+`betterloka-bot-month.json` along to the server's: the next start copies the settings into
+`betterloka-server.json`. Never run both: two copies with the same token would take each other's command
+clicks and post every fall twice.
 
 Runs on Java 21 or newer. Building it needs JDK 25, because it lives in the same Gradle build as the
 mod and the mod's build tooling will not start on anything older:
@@ -36,16 +37,16 @@ mod and the mod's build tooling will not start on anything older:
 ./gradlew :assistant:serverJar        # lands in assistant/build/libs/betterloka-server.jar
 ```
 
-The first start writes a config template to fill in:
+The first start writes `betterloka-server.json` to fill in:
 
 ```bash
 java -jar betterloka-server.jar
 ```
 
-Fill in `betterloka-bot.json`:
+Fill in its `discordBot` part (the settings not shown keep their defaults):
 
 ```json
-{
+"discordBot": {
   "webhookUrl": "https://discord.com/api/webhooks/…",
   "roleId": "123456789012345678",
   "checkIntervalSeconds": 30,

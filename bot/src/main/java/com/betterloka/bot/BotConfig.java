@@ -206,6 +206,24 @@ public final class BotConfig {
      */
     private transient final List<String> unknownKeys = new ArrayList<>();
 
+    /** Where these settings are, for messages that send the owner to them. */
+    private transient String source = BetterLokaBot.CONFIG_NAME;
+
+    public String source() {
+        return source;
+    }
+
+    /**
+     * The settings in a part of somebody else's file, {@code source} being what to call it. Whoever
+     * reads that file says which of its settings it does not know.
+     */
+    public static BotConfig from(JsonObject json, String source) {
+        BotConfig config = GSON.fromJson(json, BotConfig.class);
+        config.source = source;
+        config.applyEnvironment();
+        return config;
+    }
+
     public static BotConfig load(Path file) {
         BotConfig config = new BotConfig();
         if (Files.isRegularFile(file)) {

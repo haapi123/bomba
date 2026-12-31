@@ -1,23 +1,24 @@
 package com.betterloka.bot;
 
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The bot as the assistant server starts it: never fatal, files in the server's folder. */
+/** The bot as the server starts it: never fatal, its state in the server's folder. */
 class EmbeddedBotTest {
     @Test
-    void aMissingConfigIsWrittenAndTheWatchStaysOffWithoutStoppingAnything(@TempDir Path dir) {
-        BotConfig config = BetterLokaBot.loadEmbeddedConfig(dir);
-        assertTrue(Files.exists(dir.resolve(BetterLokaBot.CONFIG_NAME)), "there is a file to fill in");
+    void withNothingFilledInTheWatchStaysOffWithoutStoppingAnything(@TempDir Path dir) {
+        BotConfig config = BotConfig.from(JsonParser.parseString("{\"roleId\": \"7\"}").getAsJsonObject(), "the server's file");
+        assertEquals("the server's file", config.source());
+        assertEquals("7", config.roleId);
+        BetterLokaBot.keepStateIn(config, dir);
         assertEquals(dir.resolve("betterloka-bot-state.json").toString(), config.stateFile,
-                "the state file lives next to the config, wherever the process was started");
+                "the state file lives in the server's folder, wherever the process was started");
 
         BetterLokaBot.Embedded bot = BetterLokaBot.startEmbedded(config, interaction -> false);
         try {

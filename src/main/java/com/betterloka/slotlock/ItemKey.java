@@ -10,7 +10,8 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import java.util.TreeSet;
 
 /**
- * What a locked item is recognised by: its kind, the name it was given, its enchantments and, for a
+ * What an item locked with the key was recognised by until 0.69, to find the slots such old locks
+ * belong on ({@link SlotLock#moveOldItemLocks}): its kind, the name it was given, its enchantments and, for a
  * potion, what is in it. Not its wear or its count, which change as it is used, nor what a shulker
  * box holds, which the mod does not look into.
  */

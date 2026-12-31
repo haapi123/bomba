@@ -43,7 +43,7 @@ import java.util.Map;
  *   <li><b>HUD &amp; view</b> — coordinates on screen, the key that moves them, and a separate GUI
  *       scale for containers.</li>
  *   <li><b>Duels</b> — the player's own statistics after a duel, and the sound when one is found.</li>
- *   <li><b>Slot Lock</b> — the player's inventory as a picture, to mark the slots nothing may leave.</li>
+ *   <li><b>Slot Lock</b> — the player's inventory as a picture, to lock the slots nothing may leave.</li>
  * </ul>
  *
  * <p>Nothing here sends anything to the server or changes what the world looks like: no key sends a
@@ -671,15 +671,14 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         boolean on = config().slotLockEnabled();
         y = duelCard(context, x, y, w, Items.IRON_DOOR, "slot_lock", on, () -> config().setSlotLockEnabled(!config().slotLockEnabled()));
 
+        y = drawInventory(context, x, y, w) + GAP;
+
         KeyMapping key = BetterLokaClient.slotLockKey();
         int keyW = listening == key && key != null ? 82 : 64;
         int h = card(context, x, y, w, new ItemStack(Items.TRIPWIRE_HOOK), Component.translatable("betterloka.slotlock.key_card"),
                 Component.translatable("betterloka.slotlock.key_desc"), null, keyW, !on);
         keyBox(context, x + w - 8 - keyW, y + (h - CONTROL_H) / 2, keyW, key);
-        y += h + GAP;
-
-        y = drawInventory(context, x, y, w) + GAP;
-        return drawLockedItems(context, x, y, w);
+        return y + h;
     }
 
     /** The inventory as the game lays it out, to be clicked slot by slot or painted by dragging. */
@@ -713,8 +712,7 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
             context.text(this.font, line, sx, sy, HelperUi.MUTED);
             sy += 10;
         }
-        boolean any = config().lockedSlotCount() > 0 || !config().lockedItems().isEmpty();
-        if (any) {
+        if (config().lockedSlotCount() > 0) {
             Component clear = Component.translatable("betterloka.slotlock.clear");
             int bw = Math.min(sideW, this.font.width(clear) + 14);
             button(context, sx, y + h - CONTROL_H - 7, bw, CONTROL_H, clear, false, () -> config().clearLocks());
@@ -750,53 +748,30 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         }
         if (locked) {
             SlotLock.padlock(context, x, y, HelperUi.GOLD);
-        } else if (SlotLock.isItemLocked(stack)) {
-            SlotLock.padlock(context, x, y, SlotLock.ITEM_COLOR);
         }
-        hit(x, y, SLOT, SLOT, () -> {
-            painting = !config().slotLocked(place);
-            config().setSlotLocked(place, painting);
-        });
+        hit(x, y, SLOT, SLOT, () -> painting = SlotLock.toggle(place));
     }
 
-    /** What has been locked with the key, each with a way to let it go. */
-    private int drawLockedItems(GuiGraphicsExtractor context, int x, int y, int w) {
-        List<BetterLokaConfig.LockedItem> items = config().lockedItems();
-        int h = 24 + (items.isEmpty() ? 12 : items.size() * 20);
-        HelperUi.framed(context, x, y, w, h, 4, HelperUi.CARD, HelperUi.CARD_EDGE);
-        context.text(this.font, Component.translatable("betterloka.slotlock.items", items.size()).withStyle(ChatFormatting.BOLD),
-                x + 10, y + 8, HelperUi.TEXT);
-        int ly = y + 22;
-        if (items.isEmpty()) {
-            context.text(this.font, this.font.plainSubstrByWidth(
-                    Component.translatable("betterloka.slotlock.no_items").getString(), w - 20), x + 10, ly, HelperUi.MUTED);
-            return y + h;
+    /** The inventory slot drawn under a point of the page, or -1. */
+    private int slotAt(double x, double y) {
+        if (page == Page.SLOTS && y >= wy + HEADER + PAD && y < wy + wh - PAD) {
+            for (var box : slotBoxes.entrySet()) {
+                int[] at = box.getValue();
+                if (x >= at[0] && x < at[0] + SLOT && y >= at[1] && y < at[1] + SLOT) {
+                    return box.getKey();
+                }
+            }
         }
-        for (BetterLokaConfig.LockedItem item : List.copyOf(items)) {
-            ItemStack icon = SlotLock.icon(item);
-            context.item(icon, x + 10, ly);
-            SlotLock.padlock(context, x + 9, ly - 1, SlotLock.ITEM_COLOR);
-            context.text(this.font, this.font.plainSubstrByWidth(String.valueOf(item.name()), w - 62), x + 32, ly + 4, HelperUi.TEXT);
-            int bx = x + w - 10 - 16;
-            boolean hover = hovered(bx, ly, 16, 16);
-            float t = ease("unlock:" + item.key(), hover ? 1 : 0, 18);
-            HelperUi.round(context, bx, ly, 16, 16, 3, HelperUi.mix(HelperUi.ICON_TILE, 0xFFB3423F, t));
-            context.centeredText(this.font, "×", bx + 9, ly + 4, HelperUi.mix(HelperUi.MUTED, 0xFFFFFFFF, t));
-            hit(bx, ly, 16, 16, () -> config().unlockItem(item.key()));
-            ly += 20;
-        }
-        return y + h;
+        return -1;
     }
 
     @Override
     public boolean mouseDragged(MouseButtonEvent click, double dragX, double dragY) {
         if (painting != null && page == Page.SLOTS) {
-            slotBoxes.forEach((place, at) -> {
-                if (click.x() >= at[0] && click.x() < at[0] + SLOT && click.y() >= at[1] && click.y() < at[1] + SLOT
-                        && click.y() >= wy + HEADER + PAD && click.y() < wy + wh - PAD && config().slotLocked(place) != painting) {
-                    config().setSlotLocked(place, painting);
-                }
-            });
+            int place = slotAt(click.x(), click.y());
+            if (place >= 0) {
+                SlotLock.set(place, painting);
+            }
             return true;
         }
         return super.mouseDragged(click, dragX, dragY);
@@ -1061,6 +1036,14 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
             this.minecraft.options.save();
             return true;
         }
+        // The lock key works over the picture as it does over the inventory itself.
+        if (page == Page.SLOTS && BetterLokaClient.slotLockKey() != null && BetterLokaClient.slotLockKey().matches(input)) {
+            int place = slotAt(mouseX, mouseY);
+            if (place >= 0) {
+                SlotLock.toggle(place);
+                return true;
+            }
+        }
         // Up and down move between the sections.
         if (input.key() == InputConstants.KEY_UP || input.key() == InputConstants.KEY_DOWN) {
             int count = Page.values().length;
@@ -1083,6 +1066,12 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
     /** Turns the coordinates on or off, as their switch would. */
     public void devSet(boolean coords) {
         config().setCoordsHudEnabled(coords);
+    }
+
+    /** Where an inventory slot is drawn on the Slot Lock page: its middle. */
+    public int[] devSlot(int place) {
+        int[] at = slotBoxes.get(place);
+        return new int[] {at[0] + SLOT / 2, at[1] + SLOT / 2};
     }
 
     /** Opens a section by its id: waypoints, display, duels. */

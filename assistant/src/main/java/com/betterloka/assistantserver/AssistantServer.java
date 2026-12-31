@@ -50,10 +50,6 @@ public final class AssistantServer {
             Set.of("--check", "--list", "--test", "--once", "--simulate", "--simulate-ping");
 
     public static void main(String[] args) throws Exception {
-        if (List.of(args).stream().anyMatch(BOT_SWITCHES::contains)) {
-            BetterLokaBot.main(args);
-            return;
-        }
         Path dir = Path.of(".");
         boolean yes = false;
         boolean demo = false;
@@ -68,18 +64,32 @@ public final class AssistantServer {
         }
         String command = rest.isEmpty() ? "serve" : rest.get(0).toLowerCase(Locale.ROOT);
         Files.createDirectories(dir);
-        ServerConfig config = ServerConfig.load(dir.resolve("assistant.json"));
+        ServerSettings settings;
+        try {
+            settings = ServerSettings.load(dir);
+        } catch (ServerSettings.Unreadable e) {
+            // Going on without them would look like everything had been switched off.
+            Log.warn(e.getMessage());
+            Log.warn("Nothing was started and the file was not changed. Correct it and start the server again.");
+            System.exit(1);
+            return;
+        }
+        if (List.of(args).stream().anyMatch(BOT_SWITCHES::contains)) {
+            BetterLokaBot.run(args, settings.bot);
+            return;
+        }
+        ServerConfig config = settings.assistant;
         seed(dir.resolve("kb"));
 
         switch (command) {
-            case "serve" -> serve(dir, config, demo);
+            case "serve" -> serve(dir, settings, demo);
             case "crawl" -> crawl(dir, config);
-            case "distill" -> distill(dir, config, yes);
+            case "distill" -> distill(dir, settings, yes);
             case "build-kb" -> {
                 crawl(dir, config);
-                distill(dir, config, yes);
+                distill(dir, settings, yes);
             }
-            case "ask" -> ask(dir, config, String.join(" ", rest.subList(1, rest.size())));
+            case "ask" -> ask(dir, settings, String.join(" ", rest.subList(1, rest.size())));
             case "kb-info" -> kbInfo(dir, config);
             default -> {
                 System.out.println("""
@@ -96,10 +106,11 @@ public final class AssistantServer {
         }
     }
 
-    private static void serve(Path dir, ServerConfig config, boolean demo) throws Exception {
+    private static void serve(Path dir, ServerSettings settings, boolean demo) throws Exception {
+        ServerConfig config = settings.assistant;
         Clock clock = Clock.systemDefaultZone();
         Path data = dir.resolve("data");
-        String key = apiKey(dir);
+        String key = settings.claudeApiKey;
         Translator translator = null;
         Answerer answerer;
         if (demo) {
@@ -110,8 +121,8 @@ public final class AssistantServer {
             // A line of chat is waited on, so the translator gives up sooner than the assistant.
             translator = new ClaudeTranslator(ClaudeAnswerer.client(config, key, Duration.ofSeconds(25)), config);
         } else {
-            Log.warn("No Claude API key: put it in " + dir.resolve("api-key.txt").toAbsolutePath()
-                    + " or in ANTHROPIC_API_KEY. The server runs, but cannot answer.");
+            Log.warn("No Claude API key: put it in \"" + ServerSettings.KEY + "\" in " + settings.file
+                    + ". The server runs, but cannot answer.");
             answerer = null;
         }
         MojangCheck mojang = MojangCheck.mojang();
@@ -129,12 +140,12 @@ public final class AssistantServer {
 
         // The fallen-town bot runs in this same process, over one Discord connection, so a panel
         // that runs one program per server can host both.
-        BotConfig botConfig = BetterLokaBot.loadEmbeddedConfig(dir);
+        BotConfig botConfig = settings.bot;
         DiscordQuestions questions = null;
         if (!config.discordQuestions.channelId.isBlank()) {
             if (botConfig.botToken.isBlank()) {
                 Log.warn("discordQuestions.channelId is set, but posting questions needs a bot: put its botToken in "
-                        + dir.resolve(BetterLokaBot.CONFIG_NAME).toAbsolutePath());
+                        + botConfig.source());
             } else {
                 questions = new DiscordQuestions(config, community, ledger, knowledge,
                         new DiscordRest(null, botConfig.botToken), data.resolve("discord-questions.json"));
@@ -147,7 +158,7 @@ public final class AssistantServer {
                     + (config.discordQuestions.answerRoleIds.isEmpty() && config.discordQuestions.approveRoleIds.isEmpty()
                     ? " (no roles set yet: only server administrators can answer)" : ""));
         }
-        DuelStore.Connections database = database(dir);
+        DuelStore.Connections database = database(settings);
         LeaderboardCollector leaderboards = leaderboards(database, clock);
         HttpApi api = new HttpApi(service, duelService(database, clock), new TranslationDesk(config, translator, ledger),
                 leaderboards, config.trustForwardedFor);
@@ -159,6 +170,7 @@ public final class AssistantServer {
         KnowledgeBase.Snapshot kb = knowledge.current();
         Log.info(String.format(Locale.ROOT, "BetterLoka server %s is listening on port %d (assistant: model %s, effort %s)",
                 String.valueOf(AssistantServer.class.getPackage().getImplementationVersion()), port, config.model, config.effort));
+        summary(settings, demo, bot, questions != null, database, port);
         Log.info(String.format(Locale.ROOT, "Budget: $%.2f of $%.2f spent this month; today may spend up to $%.2f",
                 ledger.monthUsd(), config.monthlyBudgetUsd, ledger.allowedToday()));
         if (kb.files() == 0) {
@@ -216,7 +228,8 @@ public final class AssistantServer {
         new Crawler(config.crawl, dir.resolve("sources")).run();
     }
 
-    private static void distill(Path dir, ServerConfig config, boolean yes) throws IOException {
+    private static void distill(Path dir, ServerSettings settings, boolean yes) throws IOException {
+        ServerConfig config = settings.assistant;
         List<String> chunks = Distiller.chunks(Distiller.ordered(Crawler.readAll(dir.resolve("sources"))),
                 Math.max(8_000, config.distill.chunkTokens));
         if (chunks.isEmpty()) {
@@ -226,10 +239,10 @@ public final class AssistantServer {
         double estimate = Distiller.estimate(chunks, config.distill.model, config);
         Log.info(String.format(Locale.ROOT, "%d chunks of sources; with %s this costs roughly $%.0f-%.0f (parts already done are free)",
                 chunks.size(), config.distill.model, Math.floor(estimate * 0.6), Math.ceil(estimate * 1.3)));
-        String key = apiKey(dir);
+        String key = settings.claudeApiKey;
         if (key == null) {
-            Log.warn("Writing the knowledge base needs a Claude API key: put it in "
-                    + dir.resolve("api-key.txt").toAbsolutePath() + " or in ANTHROPIC_API_KEY.");
+            Log.warn("Writing the knowledge base needs a Claude API key: put it in \"" + ServerSettings.KEY + "\" in "
+                    + settings.file + ".");
             return;
         }
         if (!yes && !confirm()) {
@@ -243,8 +256,9 @@ public final class AssistantServer {
         new Ledger(dir.resolve("data").resolve("ledger.json"), config, Clock.systemDefaultZone()).spend(distiller.spent());
     }
 
-    private static void ask(Path dir, ServerConfig config, String question) throws Exception {
-        String key = apiKey(dir);
+    private static void ask(Path dir, ServerSettings settings, String question) throws Exception {
+        ServerConfig config = settings.assistant;
+        String key = settings.claudeApiKey;
         if (key == null || question.isBlank()) {
             Log.warn(key == null ? "No Claude API key." : "Usage: ask \"your question\"");
             return;
@@ -277,15 +291,42 @@ public final class AssistantServer {
                 (long) (config.monthlyBudgetUsd / Pricing.cost(config.model, warm, config.prices)));
     }
 
-    /** The way to the database {@code database.json} names, or {@code null} while it names none. */
-    private static DuelStore.Connections database(Path dir) {
-        DuelDatabase.Settings settings = DuelDatabase.load(dir);
-        if (settings.configured()) {
-            return DuelDatabase.connections(settings);
+    /** Where the mod looks for this server: {@code AssistantClient.SERVER}. */
+    static final String MOD_ADDRESS = "ent-8.icehost.pl:40076";
+
+    /** What of the server is on, and what each part that is off is waiting for, in one place. */
+    private static void summary(ServerSettings settings, boolean demo, BetterLokaBot.Embedded bot, boolean questions,
+                                DuelStore.Connections database, int port) {
+        Log.info("What is on, from " + settings.file + ":");
+        Log.info("  Loka Assistant, translator: " + (settings.claudeApiKey != null ? "ON" : demo ? "DEMO"
+                : "OFF - fill in \"" + ServerSettings.KEY + "\""));
+        Log.info("  Fallen-town alerts:         " + (bot.watching() ? "ON"
+                : "OFF - fill in \"" + ServerSettings.BOT + "\": webhookUrl, or botToken and channelId"));
+        Log.info("  Questions on Discord:       " + (questions ? "ON"
+                : "OFF - needs \"" + ServerSettings.BOT + "\" botToken and \"" + ServerSettings.ASSISTANT
+                + "\" discordQuestions channelId"));
+        if (database == null) {
+            Log.info("  Leaderboards, in database:  OFF - fill in \"" + ServerSettings.DATABASE + "\": "
+                    + String.join(", ", settings.database.missing()));
+        } else {
+            try (java.sql.Connection answered = database.open()) {
+                Log.info("  Leaderboards, in database:  ON - " + database);
+            } catch (java.sql.SQLException e) {
+                Log.warn("  Leaderboards, in database:  NOT WORKING - " + database + " says: " + e.getMessage()
+                        + ". Check \"" + ServerSettings.DATABASE + "\"; it is tried again every minute");
+            }
         }
-        Log.info("Leaderboards and duel statistics: off (fill in " + dir.resolve(DuelDatabase.FILE).toAbsolutePath()
-                + " to keep them).");
-        return null;
+        if (MOD_ADDRESS.endsWith(":" + port)) {
+            Log.info("  Port:                       " + port + ", the one the mod connects to (" + MOD_ADDRESS + ")");
+        } else {
+            Log.warn("  Port:                       " + port + ", but the mod connects to " + MOD_ADDRESS
+                    + ": players' mods do not reach a server on another port or address");
+        }
+    }
+
+    /** The way to the database in the settings, or {@code null} while they name none. */
+    private static DuelStore.Connections database(ServerSettings settings) {
+        return settings.database.configured() ? DuelDatabase.connections(settings.database) : null;
     }
 
     /**
@@ -299,7 +340,7 @@ public final class AssistantServer {
         HttpTransport transport = new HttpTransport();
         LeaderboardCollector collector = new LeaderboardCollector(new LeaderboardStore(database),
                 LeaderboardCollector.live(new LokaApi(transport), new EldritchApi(transport)), clock, 1000);
-        Log.info("Leaderboards: kept in " + database);
+        Log.info("Leaderboards: going into " + database);
         collector.start();
         return collector;
     }
@@ -318,25 +359,9 @@ public final class AssistantServer {
             Log.info("Duel statistics: kept in " + database);
         } catch (java.sql.SQLException e) {
             Log.warn("Duel statistics: the database at " + database + " did not answer (" + e.getMessage()
-                    + "). Check database.json; duels reported meanwhile are refused.");
+                    + "). Check \"" + ServerSettings.DATABASE + "\" in " + ServerSettings.FILE + "; duels reported meanwhile are refused.");
         }
         return new DuelService(store, clock);
-    }
-
-    /** {@code ANTHROPIC_API_KEY}, else the first line of {@code api-key.txt}; never printed. */
-    static String apiKey(Path dir) throws IOException {
-        String env = System.getenv("ANTHROPIC_API_KEY");
-        if (env != null && !env.isBlank()) {
-            return env.strip();
-        }
-        Path file = dir.resolve("api-key.txt");
-        if (Files.isRegularFile(file)) {
-            String key = Files.readString(file, StandardCharsets.UTF_8).strip();
-            if (!key.isEmpty()) {
-                return key.lines().findFirst().orElse("").strip();
-            }
-        }
-        return null;
     }
 
     /** First start: a short page about BetterLoka and its waypoints, so the assistant knows something. */

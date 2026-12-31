@@ -39,6 +39,18 @@ public final class BetterLokaBot {
     private static final int EMBED_COLOR = 0xE0605C;
 
     public static void main(String[] args) throws Exception {
+        if (!Files.exists(CONFIG_FILE) && valueAfter(args, "--check") == null) {
+            new BotConfig().writeTemplate(CONFIG_FILE);
+            LOG.info("Wrote a starter config to {} — fill in webhookUrl (or botToken and channelId)",
+                    CONFIG_FILE.toAbsolutePath());
+            LOG.info("Then set roleId to the role you want pinged, and start the bot again.");
+            return;
+        }
+        run(args, BotConfig.load(CONFIG_FILE));
+    }
+
+    /** The bot on its own, as its switches ask, with settings already read. */
+    public static void run(String[] args, BotConfig config) throws Exception {
         boolean once = List.of(args).contains("--once");
         boolean list = List.of(args).contains("--list");
         boolean test = List.of(args).contains("--test");
@@ -49,38 +61,25 @@ public final class BetterLokaBot {
         // see what the command would answer without a bot application — and the way to check the
         // report itself when something looks wrong.
         if (check != null) {
-            int limit = Files.exists(CONFIG_FILE)
-                    ? BotConfig.load(CONFIG_FILE).maxMembersChecked
-                    : TownReport.DEFAULT_MAX_MEMBERS;
             try (HttpTransport transport = new HttpTransport()) {
-                printReport(new TownReport(new LokaApi(transport), new EldritchApi(transport), limit),
-                        check);
+                printReport(new TownReport(new LokaApi(transport), new EldritchApi(transport),
+                        config.maxMembersChecked), check);
             }
             return;
         }
-
-        if (!Files.exists(CONFIG_FILE)) {
-            new BotConfig().writeTemplate(CONFIG_FILE);
-            LOG.info("Wrote a starter config to {} — fill in webhookUrl (or botToken and channelId)",
-                    CONFIG_FILE.toAbsolutePath());
-            LOG.info("Then set roleId to the role you want pinged, and start the bot again.");
-            return;
-        }
-
-        BotConfig config = BotConfig.load(CONFIG_FILE);
 
         // A key Gson did not recognise is silently dropped, so a typo looks exactly like an empty
         // setting. Said before validation, because it is usually the reason validation fails.
         if (!config.unknownKeys().isEmpty()) {
             LOG.warn("{} has setting(s) this bot does not know, and they were ignored: {}",
-                    CONFIG_FILE.toAbsolutePath(), String.join(", ", config.unknownKeys()));
+                    config.source(), String.join(", ", config.unknownKeys()));
             LOG.warn("Check the spelling: webhookUrl, botToken, channelId, roleId, guildId.");
         }
 
         String problem = config.validate();
         if (problem != null && !list) {
             LOG.error("{}", problem);
-            LOG.error("Read from {}:", CONFIG_FILE.toAbsolutePath());
+            LOG.error("Read from {}:", config.source());
             for (String line : config.describeSettings()) {
                 LOG.error("{}", line);
             }
@@ -172,7 +171,7 @@ public final class BetterLokaBot {
          */
         public void simulate(boolean ping) {
             if (watcher == null) {
-                LOG.info("Fallen-town alerts are off, so there is nothing to simulate: fill in {}", CONFIG_NAME);
+                LOG.info("Fallen-town alerts are off, so there is nothing to simulate: fill in {}", config.source());
                 return;
             }
             try {
@@ -207,30 +206,18 @@ public final class BetterLokaBot {
         }
     }
 
-    /** The config file's name, in the folder the bot runs in. */
+    /** The file of a bot running on its own, in the folder it runs in. */
     public static final String CONFIG_NAME = "betterloka-bot.json";
 
-    /**
-     * Reads {@code betterloka-bot.json} from {@code dir}, writing a template first if there is none,
-     * so the owner of a combined server has the file to fill in.
-     */
-    public static BotConfig loadEmbeddedConfig(Path dir) {
-        Path file = dir.resolve(CONFIG_NAME);
-        if (!Files.exists(file)) {
-            new BotConfig().writeTemplate(file);
-            LOG.info("Wrote {}: fill in webhookUrl (or botToken and channelId) and roleId to turn on "
-                    + "fallen-town alerts", file.toAbsolutePath());
-        }
-        BotConfig config = BotConfig.load(file);
-        if (!config.unknownKeys().isEmpty()) {
-            LOG.warn("{} has setting(s) this bot does not know, and they were ignored: {}",
-                    file.toAbsolutePath(), String.join(", ", config.unknownKeys()));
+    /** Keeps the bot's state in {@code dir}, wherever the process was started. */
+    public static void keepStateIn(BotConfig config, Path dir) {
+        if (config.stateFile == null || config.stateFile.isBlank()) {
+            config.stateFile = new BotConfig().stateFile;
         }
         Path state = Path.of(config.stateFile);
         if (!state.isAbsolute()) {
             config.stateFile = dir.resolve(state).toString();
         }
-        return config;
     }
 
     /**
@@ -243,7 +230,7 @@ public final class BetterLokaBot {
         String problem = config.validate();
         boolean wantsGateway = !config.botToken.isBlank() && (config.enableCommands || extra != null);
         if (problem != null && !wantsGateway) {
-            LOG.info("Fallen-town alerts are off: {} (in {})", problem, CONFIG_NAME);
+            LOG.info("Fallen-town alerts are off: {} (in {})", problem, config.source());
             return new Embedded(config, null, null, null);
         }
         HttpTransport transport = new HttpTransport();
@@ -271,7 +258,7 @@ public final class BetterLokaBot {
             watchThread.start();
             return new Embedded(config, transport, gateway, watchThread, watcher, state, poster);
         }
-        LOG.info("Fallen-town alerts are off: {} (in {})", problem, CONFIG_NAME);
+        LOG.info("Fallen-town alerts are off: {} (in {})", problem, config.source());
         return new Embedded(config, transport, gateway, null);
     }
 
@@ -364,7 +351,7 @@ public final class BetterLokaBot {
             }
             BotConfig.Target target = places.get(alert.target());
             if (target == null) {
-                LOG.warn("Not posting the alert about {}: that place is no longer in {}", alert.what(), CONFIG_NAME);
+                LOG.warn("Not posting the alert about {}: that place is no longer in {}", alert.what(), config.source());
                 state.remove(alert);
                 changed = true;
                 continue;

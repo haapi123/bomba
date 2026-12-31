@@ -667,7 +667,7 @@ New in 0.67 and **to be put to the staff before it is used on the server**:
   leaderboard page. The staff named "reading the other player's duel stats" as not allowed; whether the
   public top 20 counts as that is theirs to say.
 - **Slot Lock** — the list allows locking hotbar slots against dropping. Locking the rest of the
-  inventory, single items, and moves into chests and shulkers goes further than that.
+  inventory, and moves into chests and shulkers goes further than that.
 - **Duels Bind**, the other leaderboards and the colours are not on the list either way.
 
 ## Installing
@@ -758,15 +758,15 @@ sections, and the window remembers the one you left it on.
 
   ![Slot Lock](docs/slot-lock.png)
 
-  - **K** (rebindable) locks the item in your hand, or the one under the pointer in an open inventory;
-    again unlocks it. A **locked item** has a blue padlock and may move about your own inventory but not
-    leave it. It is known by its kind, name, enchantments and potion, so wear does not unlock it, and
-    two identical items are locked together.
-  - The page shows your inventory; click or drag over slots to lock **the slots themselves** (gold
-    padlock). Things can be put in, and more of the same added, but nothing comes out: Q, shift-click,
-    number keys, clicks outside the window, chests, shulker boxes, item frames.
+  - **K** (rebindable) locks the slot in your hand, or the one under the pointer in an open inventory;
+    again unlocks it. The page shows your inventory: a click there, or dragging over several slots, puts on
+    **the same lock**, with the same gold padlock.
+  - Things can be put into a locked slot, and more of the same added, but nothing comes out until you unlock
+    it: Q, F, shift-click, number keys, picking it up, chests, shulker boxes, item frames. The lock stays
+    with the slot, so it is there for the next item you put in it, and an empty slot can be locked too.
   - It only ever leaves *your own* click or key press unsent; it never moves an item or sends anything.
-    The offhand key (F) still swaps, and dying still drops everything.
+    Dying still drops everything, and so does whatever the server itself moves.
+  - Items locked with the key in 0.67 and 0.68 (the blue padlock) become locks on the slots they are in.
 - **Duels Bind** (on the **Duels** page, on) — a short sound when Loka says `Match Ready!`: **Default** or
   **Faceit Song**, with its own volume and a button to hear it. Only you hear it, and it joins nothing.
   Another sound is an `.ogg` in `assets/betterloka/sounds/duel`, a line in `sounds.json` and one in
@@ -1015,6 +1015,10 @@ side, so one panel server hosts all of it:
 - **The [Discord bot](#discord-bot).**
 - **The Leaderboard's numbers.** It adds up every player's kills and charges by month in a MySQL or
   MariaDB database and gives the mod the finished boards.
+
+Everything is set in one file, `betterloka-server.json`, written on the first start: the leaderboard's
+database, the Claude API key, the Discord bot and the assistant. What the files of the two older jars
+hold is copied into it by itself.
 
 Its README has the setup, the settings and what a question costs.
 

@@ -10,6 +10,7 @@
     "LokaButtonMixin",
     "LokaEditBoxMixin",
     "SlotLockClickMixin",
+    "SlotLockHandSwapMixin",
     "SlotLockScreenMixin"
   ],
   "injectors": {

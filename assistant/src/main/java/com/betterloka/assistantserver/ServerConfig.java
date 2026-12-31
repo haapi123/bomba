@@ -1,7 +1,5 @@
 package com.betterloka.assistantserver;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,8 +7,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code assistant.json}: everything the owner may want to change, with defaults that work.
- * The API key is not in here: it comes from {@code ANTHROPIC_API_KEY} or {@code api-key.txt}.
+ * The {@code assistant} part of {@code betterloka-server.json} (see {@link ServerSettings}): everything
+ * about it the owner may want to change, with defaults that work.
  */
 public final class ServerConfig {
     /** Where the mod connects. A game panel's own port wins: see {@link #effectivePort()}. */
@@ -83,7 +81,7 @@ public final class ServerConfig {
 
     /**
      * Questions the assistant could not answer, posted to a Discord channel with an "Answer" button.
-     * It talks to Discord as the bot in {@code betterloka-bot.json} (its {@code botToken}), over the
+     * It talks to Discord as the bot in the {@code discordBot} part (its {@code botToken}), over the
      * same connection the fallen-town bot uses, so both can run in one process.
      */
     public static final class DiscordQuestions {
@@ -121,51 +119,21 @@ public final class ServerConfig {
         public int chunkTokens = 60000;
     }
 
-    public static ServerConfig load(Path file) {
-        ServerConfig config = Json.read(file, ServerConfig.class, ServerConfig::new);
-        if (config.crawl == null) {
-            config.crawl = new Crawl();
+    /** With nothing left {@code null}, whatever the file said. */
+    ServerConfig complete() {
+        crawl = crawl == null ? new Crawl() : crawl;
+        distill = distill == null ? new Distill() : distill;
+        admins = admins == null ? new ArrayList<>() : admins;
+        prices = prices == null ? new LinkedHashMap<>() : prices;
+        discordQuestions = discordQuestions == null ? new DiscordQuestions() : discordQuestions;
+        discordQuestions.channelId = discordQuestions.channelId == null ? "" : discordQuestions.channelId.strip();
+        if (discordQuestions.answerRoleIds == null) {
+            discordQuestions.answerRoleIds = new ArrayList<>();
         }
-        if (config.distill == null) {
-            config.distill = new Distill();
+        if (discordQuestions.approveRoleIds == null) {
+            discordQuestions.approveRoleIds = new ArrayList<>();
         }
-        if (config.admins == null) {
-            config.admins = new ArrayList<>();
-        }
-        if (config.prices == null) {
-            config.prices = new LinkedHashMap<>();
-        }
-        if (config.discordQuestions == null) {
-            config.discordQuestions = new DiscordQuestions();
-        }
-        if (config.discordQuestions.answerRoleIds == null) {
-            config.discordQuestions.answerRoleIds = new ArrayList<>();
-        }
-        if (config.discordQuestions.approveRoleIds == null) {
-            config.discordQuestions.approveRoleIds = new ArrayList<>();
-        }
-        if (!Files.exists(file)) {
-            Json.write(file, config);
-            Log.info("Wrote default settings to " + file.toAbsolutePath());
-        } else if (lacks(file, "discordQuestions")) {
-            // A file from an older version: add the new section so there is something to fill in.
-            Json.write(file, config);
-            Log.info("Added the discordQuestions settings to " + file.toAbsolutePath());
-        }
-        return config;
-    }
-
-    /**
-     * Whether a settings file from an older version has no such section yet. A file that does not
-     * parse is never rewritten: it holds the owner's settings with a typo, not an old version.
-     */
-    private static boolean lacks(Path file, String key) {
-        try {
-            com.google.gson.JsonElement json = com.google.gson.JsonParser.parseString(Files.readString(file));
-            return json.isJsonObject() && !json.getAsJsonObject().has(key);
-        } catch (java.io.IOException | RuntimeException e) {
-            return false;
-        }
+        return this;
     }
 
     /**

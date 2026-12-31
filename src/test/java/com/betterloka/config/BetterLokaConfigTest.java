@@ -80,20 +80,32 @@ class BetterLokaConfigTest {
         config.setSlotLocked(40, true);
         config.setSlotLocked(4, true);
         config.setSlotLocked(40, false);
-        config.lockItem(new BetterLokaConfig.LockedItem("minecraft:bow|x", "minecraft:bow", "Łuk"));
         config.setDuelBindSound("faceit");
         config.setTheme(com.betterloka.gui.Theme.Preset.OCEAN.palette());
 
         BetterLokaConfig again = BetterLokaConfig.load(file);
         assertEquals(1, again.lockedSlotCount());
         assertEquals(true, again.slotLocked(4));
-        assertEquals("Łuk", again.lockedItems().getFirst().name());
         assertEquals("faceit", again.duelBindSound());
         assertEquals(com.betterloka.gui.Theme.Preset.OCEAN.palette(), again.theme());
-        assertEquals(true, again.unlockItem("minecraft:bow|x"));
-        assertEquals(false, again.unlockItem("minecraft:bow|x"));
         again.clearLocks();
         assertEquals(0, BetterLokaConfig.load(file).lockedSlotCount());
         com.betterloka.gui.Theme.set(com.betterloka.gui.Theme.Preset.NAVY.palette());
+    }
+
+    /** Locks from 0.67 and 0.68, when the key locked items: read, and gone once they are on their slots. */
+    @Test
+    void oldItemLocksAreReadOnce(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("config.json");
+        java.nio.file.Files.writeString(file, """
+                {"lockedSlots": [3], "lockedItems": [
+                  {"key": "minecraft:bow|x", "item": "minecraft:bow", "name": "Bow"}, null, {"item": "minecraft:dirt"}]}""");
+        BetterLokaConfig config = BetterLokaConfig.load(file);
+        assertEquals(java.util.List.of("minecraft:bow|x"), config.oldItemLocks());
+        assertEquals(true, config.slotLocked(3), "slots locked on the page stay locked");
+        config.forgetOldItemLocks();
+        BetterLokaConfig again = BetterLokaConfig.load(file);
+        assertEquals(java.util.List.of(), again.oldItemLocks());
+        assertEquals(1, again.lockedSlotCount());
     }
 }
