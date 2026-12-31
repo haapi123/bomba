@@ -10,30 +10,35 @@ import com.betterloka.conquest.StandingsService;
 import com.betterloka.conquest.StrengthMath;
 import com.betterloka.fights.FightTiming;
 import com.betterloka.fights.FightWatch;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Loka Calculator: what a conquest fight is worth in Strength.
  *
- * <p>The player names their town (it is looked up from their own name the first time) and the
- * screen fills in the rest: the alliance whose Strength the town fights with, where it stands on its
- * continent, every fight declared for or against it — which side it is on, against whom, and what a
- * win gains and a loss costs, with the ranking either would leave — and the same two numbers against
- * every other side on the continent. A simulation plays several fights out in a row, each from the
- * Strength the one before left. A row of three boxes at the bottom works anything else out by hand.
+ * <p>Read from top to bottom, in three numbered steps. One, the player's town, looked up from their
+ * own name the first time. Two, whom they fight: anybody in the ranking, a fight already declared,
+ * several fights in a row, or two numbers typed by hand. Three, along the bottom and always in view,
+ * the answer: a green tile with what a win gives and a red one with what a loss costs.
  *
  * <p>The arithmetic is {@link StrengthMath}; who stands where is {@link Standings}, read afresh
  * while the screen is open.
@@ -44,9 +49,31 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
     private static final int LINE = 10;
     private static final int PAD = 6;
     private static final int GAP = 5;
-    private static final int BOX_WIDTH = 52;
-    /** How many of a ranking a fight's card names for either outcome. */
-    private static final int TOP_SHOWN = 3;
+    private static final int BOX_WIDTH = 60;
+    private static final int STEP = 14;
+    private static final int TAB_H = 18;
+    private static final int RESULT_H = 58;
+    private static final int ROW_H = 17;
+    private static final int CARD_H = 34;
+
+    private static final int YOU = 0xFF4FC3F7;
+    private static final int THEM = 0xFFFF6B6B;
+
+    /** The ways to say whom the fight is against. */
+    private enum View {
+        RIVALS("rivals", Items.IRON_SWORD),
+        DECLARED("declared", Items.CLOCK),
+        SERIES("series", Items.REPEATER),
+        MANUAL("manual", Items.WRITABLE_BOOK);
+
+        private final String key;
+        private final Item icon;
+
+        View(String key, Item icon) {
+            this.key = "betterloka.calculator.view_" + key;
+            this.icon = icon;
+        }
+    }
 
     private record Hit(int x, int y, int width, int height, Runnable action) {
         boolean contains(double mouseX, double mouseY) {
@@ -54,9 +81,20 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         }
     }
 
+    /**
+     * The fight whose worth stands along the bottom.
+     *
+     * @param world     where it is fought; {@code null} for numbers typed by hand
+     * @param winPlace  {@code #2 → #1}, or {@code null} when there is no ranking to stand in
+     */
+    private record Duel(String world, String you, double yours, String them, double theirs, int k, int win, int lose,
+                        boolean blocked, String winPlace, String losePlace) {
+    }
+
     // Kept between openings, as the answer to "which town" does not change in a session.
     private static String query;
     private static boolean balak;
+    private static View view = View.RIVALS;
     /** The fights being simulated, and for which side on which world; kept between openings. */
     private static final List<Simulation.Fight> simulated = new ArrayList<>();
     private static String simulatedFor;
@@ -66,7 +104,9 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
     private final Screen parent;
     private final LokaWindow window;
     private final ScrollPanel scroll = new ScrollPanel();
+    /** What can be clicked in the list, and what stands around it. */
     private final List<Hit> hits = new ArrayList<>();
+    private final List<Hit> fixedHits = new ArrayList<>();
 
     private EditBox townField;
     private EditBox youField;
@@ -85,11 +125,17 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
     private Standings filledStandings;
     private List<ScheduledFight> filledFights;
     private String pickedId;
+    /** The declared fight that was clicked. */
+    private String pickedFight;
     /** The simulation as last played out, and what it was played from. */
     private Simulation.Result simResult;
     private Standings simStandings;
     private String simKey;
     private boolean lookingUp;
+    private int mouseX;
+    private int mouseY;
+    /** What to say by the pointer once everything else is drawn. */
+    private Component tip;
 
     public LokaCalculatorScreen(Screen parent) {
         super(Component.translatable("betterloka.module.loka_calculator"));
@@ -106,17 +152,21 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         return window.left();
     }
 
-    /** The three boxes sit along the bottom of the window, under their labels. */
-    private int manualY() {
-        return window.bottom() - 18;
-    }
-
-    private int listTop() {
+    private int tabsY() {
         return window.top() + 18 + GAP;
     }
 
+    private int listTop() {
+        return tabsY() + TAB_H + GAP + 1;
+    }
+
+    /** The answer sits along the bottom of the window whatever is above it. */
+    private int resultY() {
+        return window.bottom() - RESULT_H;
+    }
+
     private int listBottom() {
-        return manualY() - LINE - 2 - GAP - 3;
+        return resultY() - GAP - 1;
     }
 
     @Override
@@ -131,9 +181,8 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         int width = contentWidth();
 
         Component label = Component.translatable("betterloka.calculator.town");
-        int toggleWidth = 118;
-        int fieldX = left + this.font.width(label) + 6;
-        int fieldWidth = Math.max(60, Math.min(190, left + width - toggleWidth - 6 - fieldX));
+        int fieldX = left + STEP + 5 + this.font.width(label) + 6;
+        int fieldWidth = Math.max(60, Math.min(130, left + width - worldsWidth() - 6 - fieldX));
         townField = new EditBox(this.font, fieldX, window.top(), fieldWidth, 18, label);
         townField.setMaxLength(48);
         townField.setHint(Component.translatable("betterloka.calculator.town_hint").withStyle(ChatFormatting.DARK_GRAY));
@@ -143,22 +192,18 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         if (query.isBlank()) {
             setInitialFocus(townField);
         }
-        addRenderableWidget(Button.builder(Component.translatable(balak ? "betterloka.calculator.count_balak"
-                        : "betterloka.calculator.count_continent"), button -> {
-                    balak = !balak;
-                    filledFor = null;
-                    pickedId = null;
-                    scroll.reset();
-                    rebuildWidgets();
-                })
-                .bounds(left + width - toggleWidth, window.top() - 1, toggleWidth, 20).build());
 
-        int y = manualY();
-        youField = numberBox(left, y, manualYou, "betterloka.calculator.your_strength", value -> manualYou = value);
-        themField = numberBox(left + column(0), y, manualThem, "betterloka.calculator.their_strength", value -> manualThem = value);
-        // Balak counts every fight the same, whatever the towns' levels.
-        levelField = balak ? null : numberBox(left + column(0) + column(1), y, manualLevel,
-                "betterloka.calculator.lowest_level", value -> manualLevel = value);
+        youField = null;
+        themField = null;
+        levelField = null;
+        if (view == View.MANUAL) {
+            // Balak counts every fight the same, whatever the towns' levels.
+            int boxes = balak ? 2 : 3;
+            int y = manualY();
+            youField = numberBox(manualX(0, boxes), y, manualYou, BOX_LABELS[0], value -> manualYou = value);
+            themField = numberBox(manualX(1, boxes), y, manualThem, BOX_LABELS[1], value -> manualThem = value);
+            levelField = balak ? null : numberBox(manualX(2, boxes), y, manualLevel, BOX_LABELS[2], value -> manualLevel = value);
+        }
 
         scroll.setViewport(left, listTop(), width, listBottom() - listTop());
 
@@ -170,9 +215,14 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
     private static final String[] BOX_LABELS = {"betterloka.calculator.your_strength",
             "betterloka.calculator.their_strength", "betterloka.calculator.lowest_level"};
 
-    /** How far one box and its label push the next one along. */
-    private int column(int index) {
-        return Math.max(BOX_WIDTH, this.font.width(Component.translatable(BOX_LABELS[index]))) + 10;
+    private int manualY() {
+        return listTop() + Math.max(LINE + 4, (listBottom() - listTop() - 18) / 2 + 2);
+    }
+
+    /** Where one of the boxes goes: each in the middle of its share of the width. */
+    private int manualX(int index, int boxes) {
+        int share = contentWidth() / boxes;
+        return left() + share * index + (share - BOX_WIDTH) / 2;
     }
 
     private EditBox numberBox(int x, int y, String value, String labelKey, java.util.function.Consumer<String> onChange) {
@@ -309,9 +359,12 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         if (them != null) {
             level = Math.min(level, them.level());
         }
-        set(youField, number(you.strengthOn(world)));
-        set(themField, them == null ? "" : number(them.strengthOn(world)));
-        set(levelField, number(Math.min(StrengthMath.MAX_TOWN_LEVEL, Math.floor(level))));
+        manualYou = number(you.strengthOn(world));
+        manualThem = them == null ? "" : number(them.strengthOn(world));
+        manualLevel = number(Math.min(StrengthMath.MAX_TOWN_LEVEL, Math.floor(level)));
+        set(youField, manualYou);
+        set(themField, manualThem);
+        set(levelField, manualLevel);
     }
 
     private static void set(EditBox box, String value) {
@@ -348,6 +401,31 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
 
     // ---- input ----
 
+    private void show(View target) {
+        if (view != target) {
+            view = target;
+            scroll.reset();
+            rebuildWidgets();
+        }
+    }
+
+    private void countOn(boolean onBalak) {
+        if (balak != onBalak) {
+            balak = onBalak;
+            filledFor = null;
+            pickedId = null;
+            pickedFight = null;
+            scroll.reset();
+            rebuildWidgets();
+        }
+    }
+
+    private void pick(Standings.Side side) {
+        pickedId = side.id();
+        pickedFight = null;
+        filledFor = null;
+    }
+
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (event.isConfirmation() && townField != null && townField.isFocused()) {
@@ -367,9 +445,11 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         if (CalculatorTabs.click(this.font, window, CalculatorTabs.Tab.STRENGTH, click.x(), click.y(), parent)) {
             return true;
         }
-        if (click.y() >= scroll.viewportTop() && click.y() < scroll.viewportBottom()) {
-            for (Hit hit : List.copyOf(hits)) {
+        if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            boolean inList = click.y() >= scroll.viewportTop() && click.y() < scroll.viewportBottom();
+            for (Hit hit : List.copyOf(inList ? hits : fixedHits)) {
                 if (hit.contains(click.x(), click.y())) {
+                    this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                     hit.action().run();
                     return true;
                 }
@@ -413,15 +493,18 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         super.extractBackground(context, mouseX, mouseY, delta);
         window.draw(context, this.font, mouseX, mouseY);
         // A card under the list.
-        int left = left();
-        GuiTheme.panel(context, left - 3, listTop() - 3, contentWidth() + 6, listBottom() - listTop() + 6);
+        GuiTheme.panel(context, left() - 3, listTop() - 3, contentWidth() + 6, listBottom() - listTop() + 6);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         super.extractRenderState(context, mouseX, mouseY, delta);
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
+        tip = null;
         CalculatorTabs.draw(context, this.font, window, CalculatorTabs.Tab.STRENGTH, mouseX, mouseY);
         hits.clear();
+        fixedHits.clear();
 
         long now = System.currentTimeMillis();
         StandingsService service = BetterLokaClient.standings();
@@ -434,16 +517,207 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
 
         int left = left();
         int width = contentWidth();
-        context.text(this.font, Component.translatable("betterloka.calculator.town"), left, window.top() + 5, GuiTheme.MUTED);
         drawChecked(context, service, now, left + width);
+        drawTown(context, left, width);
+        drawViews(context, left, width);
 
         context.enableScissor(left, scroll.viewportTop(), left + width, scroll.viewportBottom());
-        int height = drawContent(context, standings, service, watch, now, mouseX, mouseY);
+        int height = drawContent(context, standings, service, watch, now);
         context.disableScissor();
         scroll.setContentHeight(height);
         scroll.render(context, mouseX, mouseY);
 
-        drawManual(context, left, width);
+        drawResult(context, duel(standings), left, resultY(), width);
+        if (tip != null) {
+            context.setTooltipForNextFrame(this.font, this.font.split(tip, 230), mouseX, mouseY);
+        }
+    }
+
+    private boolean over(int x, int y, int width, int height) {
+        return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+    }
+
+    /** The same, for something in the list, which may be scrolled out of sight. */
+    private boolean overInList(int x, int y, int width, int height) {
+        return over(x, y, width, height) && mouseY >= scroll.viewportTop() && mouseY < scroll.viewportBottom();
+    }
+
+    /** A gold circle with the step's number: what to do first, what then, and where the answer is. */
+    private void step(GuiGraphicsExtractor context, int number, int x, int y, boolean done) {
+        HelperUi.round(context, x, y, STEP, STEP, STEP / 2, done ? HelperUi.mix(HelperUi.GOLD, HelperUi.WINDOW, 0.45f) : HelperUi.GOLD);
+        String text = String.valueOf(number);
+        context.text(this.font, text, x + (STEP - this.font.width(text) + 1) / 2, y + 3, 0xFF1A1408, false);
+    }
+
+    /** Words twice (or so) the usual size. */
+    private void big(GuiGraphicsExtractor context, String text, int x, int y, float scale, int color) {
+        var pose = context.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        pose.scale(scale, scale);
+        context.text(this.font, text, 0, 0, color);
+        pose.popMatrix();
+    }
+
+    private static void icon(GuiGraphicsExtractor context, Item item, int x, int y, int size) {
+        var pose = context.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        pose.scale(size / 16f, size / 16f);
+        context.item(new ItemStack(item), 0, 0);
+        pose.popMatrix();
+    }
+
+    private String fit(String text, int width) {
+        return this.font.width(text) <= width ? text : this.font.plainSubstrByWidth(text, Math.max(0, width - this.font.width("…"))) + "…";
+    }
+
+    // ---- step one: the town ----
+
+    private Component homeWorld() {
+        return match == null ? Component.translatable("betterloka.calculator.continent") : Component.literal(continentName(match.side().world()));
+    }
+
+    /** The two worlds' switch and the question mark after it. */
+    private int worldsWidth() {
+        return this.font.width(homeWorld()) + this.font.width("Balak") + 28 + 4 + STEP;
+    }
+
+    private void drawTown(GuiGraphicsExtractor context, int left, int width) {
+        int y = window.top();
+        step(context, 1, left, y + 2, match != null);
+        context.text(this.font, Component.translatable("betterloka.calculator.town"), left + STEP + 5, y + 5,
+                match == null ? HelperUi.TEXT : HelperUi.MUTED);
+        if (query.isBlank() && System.currentTimeMillis() / 500 % 2 == 0) {
+            // Nothing works without it, so the empty box asks to be typed in.
+            outline(context, townField.getX() - 1, y - 1, townField.getWidth() + 2, 20, HelperUi.GOLD);
+        }
+
+        // The worlds on the right, the chosen one lit: Balak has a Strength of its own.
+        int right = left + width;
+        int helpX = right - STEP;
+        boolean overHelp = over(helpX, y + 2, STEP, STEP);
+        HelperUi.round(context, helpX, y + 2, STEP, STEP, STEP / 2, overHelp ? HelperUi.CARD_EDGE_HOVER : HelperUi.ICON_TILE);
+        context.centeredText(this.font, "?", helpX + STEP / 2, y + 5, overHelp ? HelperUi.GOLD_LIGHT : HelperUi.MUTED);
+        if (overHelp) {
+            tip = Component.translatable("betterloka.calculator.note");
+        }
+        int balakW = this.font.width("Balak") + 14;
+        int homeW = this.font.width(homeWorld()) + 14;
+        int bx = helpX - 4 - balakW;
+        int hx = bx - homeW;
+        world(context, homeWorld(), hx, y, homeW, false);
+        world(context, Component.literal("Balak"), bx, y, balakW, true);
+
+        // Who was found, so it is plain whether the name was understood.
+        int fx = townField.getX() + townField.getWidth() + 6;
+        int room = hx - 8 - fx;
+        if (match != null && room > 40) {
+            String name = "✔ " + match.side().name();
+            context.text(this.font, fit(name, room), fx, y + 5, YOU);
+        }
+    }
+
+    private void world(GuiGraphicsExtractor context, Component name, int x, int y, int width, boolean onBalak) {
+        boolean chosen = balak == onBalak;
+        boolean hover = !chosen && over(x, y, width, 18);
+        HelperUi.button(context, x, y, width, 17, hover ? 1f : 0f, true, chosen);
+        context.centeredText(this.font, name, x + width / 2, y + 5, chosen ? HelperUi.GOLD_LIGHT : hover ? HelperUi.TEXT : HelperUi.MUTED);
+        if (over(x, y, width, 18)) {
+            tip = Component.translatable(onBalak ? "betterloka.calculator.count_balak" : "betterloka.calculator.count_continent");
+        }
+        fixedHits.add(new Hit(x, y, width, 18, () -> countOn(onBalak)));
+    }
+
+    private static void outline(GuiGraphicsExtractor context, int x, int y, int width, int height, int color) {
+        context.fill(x, y, x + width, y + 1, color);
+        context.fill(x, y + height - 1, x + width, y + height, color);
+        context.fill(x, y + 1, x + 1, y + height - 1, color);
+        context.fill(x + width - 1, y + 1, x + width, y + height - 1, color);
+    }
+
+    // ---- step two: whom to fight ----
+
+    private void drawViews(GuiGraphicsExtractor context, int left, int width) {
+        int y = tabsY();
+        step(context, 2, left, y + 2, false);
+        int declared = match == null ? 0 : fightsOf(match.side()).size();
+        int x = left + STEP + 5;
+        int each = (left + width - x - 3 * 4) / 4;
+        for (View value : View.values()) {
+            int w = value == View.MANUAL ? left + width - x : each;
+            boolean chosen = view == value;
+            boolean hover = !chosen && over(x, y, w, TAB_H);
+            HelperUi.button(context, x, y, w, TAB_H, hover ? 1f : 0f, true, chosen);
+            boolean badge = value == View.DECLARED && declared > 0;
+            int room = w - 8 - (badge ? 12 : 0);
+            String label = Component.translatable(value.key).getString();
+            boolean pictured = this.font.width(label) + 15 <= room;
+            label = fit(label, room);
+            int textW = this.font.width(label) + (pictured ? 15 : 0) + (badge ? 14 : 0);
+            int tx = x + (w - textW) / 2;
+            if (pictured) {
+                icon(context, value.icon, tx, y + 3, 12);
+                tx += 15;
+            }
+            context.text(this.font, label, tx, y + 5, chosen ? HelperUi.GOLD_LIGHT : hover ? HelperUi.TEXT : HelperUi.MUTED);
+            if (badge) {
+                int bx = tx + this.font.width(label) + 3;
+                HelperUi.round(context, bx, y + 4, 11, 10, 5, GuiTheme.BAD);
+                context.centeredText(this.font, String.valueOf(Math.min(9, declared)), bx + 6, y + 5, 0xFFFFFFFF);
+            }
+            if (over(x, y, w, TAB_H)) {
+                tip = Component.translatable(value.key + "_tip");
+            }
+            fixedHits.add(new Hit(x, y, w, TAB_H, () -> show(value)));
+            x += w + 4;
+        }
+    }
+
+    private int drawContent(GuiGraphicsExtractor context, Standings standings, StandingsService service, FightWatch watch, long now) {
+        int left = left();
+        int width = scroll.contentWidth();
+        int top = scroll.contentTop();
+        if (view == View.MANUAL) {
+            drawManualLabels(context);
+            return 1;
+        }
+        if (standings.isEmpty()) {
+            return message(context, service.failed() ? Items.BARRIER : Items.CLOCK, Component.translatable(service.failed()
+                    ? "betterloka.calculator.unreachable" : "betterloka.calculator.loading"), service.failed() ? GuiTheme.BAD : HelperUi.TEXT);
+        }
+        if (query.isBlank()) {
+            return message(context, Items.OAK_SIGN, Component.translatable(lookingUp ? "betterloka.calculator.looking_up"
+                    : "betterloka.calculator.intro"), HelperUi.TEXT);
+        }
+        if (match == null) {
+            List<String> names = standings.suggestions(query, 14);
+            if (names.isEmpty()) {
+                return message(context, Items.BARRIER, Component.translatable("betterloka.calculator.no_match", query), GuiTheme.LIVE);
+            }
+            return drawSuggestions(context, names, left + 4, top + 5, width - 8, mouseX, mouseY) - top;
+        }
+        return switch (view) {
+            case RIVALS -> drawRivals(context, standings, left, top, width);
+            case DECLARED -> drawDeclared(context, standings, watch, now, left, top, width);
+            case SERIES -> drawSeries(context, standings, left, top, width);
+            case MANUAL -> 1;
+        };
+    }
+
+    /** One picture and one sentence in the middle, for when there is nothing to list. */
+    private int message(GuiGraphicsExtractor context, Item item, Component text, int color) {
+        List<FormattedCharSequence> lines = this.font.split(text, Math.min(300, contentWidth() - 24));
+        int height = 20 + lines.size() * LINE;
+        int y = scroll.contentTop() + Math.max(4, (listBottom() - listTop() - height) / 2);
+        int cx = left() + contentWidth() / 2;
+        icon(context, item, cx - 8, y, 16);
+        y += 20;
+        for (FormattedCharSequence line : lines) {
+            context.centeredText(this.font, line, cx, y, color);
+            y += LINE;
+        }
+        return height + 8;
     }
 
     /** {@code checked 12 s ago}, top right, red when Loka could not be reached. */
@@ -457,36 +731,6 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
             context.text(this.font, text, x, window.y() + (LokaWindow.HEADER - 8) / 2,
                     service.failed() ? GuiTheme.BAD : GuiTheme.MUTED);
         }
-    }
-
-    private int drawContent(GuiGraphicsExtractor context, Standings standings, StandingsService service,
-                            FightWatch watch, long now, int mouseX, int mouseY) {
-        int left = left();
-        int width = scroll.contentWidth();
-        int top = scroll.contentTop();
-        int y = top;
-        if (standings.isEmpty()) {
-            return wrap(context, Component.translatable(service.failed() ? "betterloka.calculator.unreachable"
-                    : "betterloka.calculator.loading"), left, y + 2, width, service.failed() ? GuiTheme.BAD : GuiTheme.MUTED) - top;
-        }
-        if (query.isBlank()) {
-            return wrap(context, Component.translatable(lookingUp ? "betterloka.calculator.looking_up"
-                    : "betterloka.calculator.intro"), left, y + 2, width, GuiTheme.MUTED) - top;
-        }
-        if (match == null) {
-            List<String> names = standings.suggestions(query, 14);
-            if (names.isEmpty()) {
-                return wrap(context, Component.translatable("betterloka.calculator.no_match", query), left, y + 2,
-                        width, GuiTheme.LIVE) - top;
-            }
-            return drawSuggestions(context, names, left, y + 2, width, mouseX, mouseY) - top;
-        }
-        y = drawYou(context, standings, left, y, width);
-        y = drawFights(context, standings, watch, now, left, y + GAP, width);
-        y = drawSimulation(context, standings, left, y + GAP + 2, width, mouseX, mouseY);
-        y = drawTable(context, standings, left, y + GAP + 2, width, mouseX, mouseY);
-        y = wrap(context, Component.translatable("betterloka.calculator.note"), left, y + GAP + 1, width, 0xFF7A7A88);
-        return y + 2 - top;
     }
 
     /** Names that fit what was typed, to click on. */
@@ -515,134 +759,154 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         return y + 16;
     }
 
-    /** Who the numbers are for: the side, its town, and where it stands. */
-    private int drawYou(GuiGraphicsExtractor context, Standings standings, int left, int y, int width) {
+    /** The world's ranking to pick an opponent from; every row says what the fight is worth. */
+    private int drawRivals(GuiGraphicsExtractor context, Standings standings, int left, int y, int width) {
+        int top = y;
         Standings.Side you = match.side();
-        List<Component> lines = new ArrayList<>();
-        Component kind;
-        if (!you.alliance()) {
-            kind = Component.translatable("betterloka.calculator.kind_town", number(Math.floor(you.level())));
-        } else if (match.town() != null) {
-            kind = Component.translatable("betterloka.calculator.kind_alliance_of", match.town().name(),
-                    number(Math.floor(match.town().townLevel())), you.townIds().size());
-        } else {
-            kind = Component.translatable("betterloka.calculator.kind_alliance", you.townIds().size());
-        }
-        lines.add(kind);
-
-        List<Standings.Row> home = standings.ranking(you.world());
-        lines.add(Component.translatable("betterloka.calculator.stands", continentName(you.world()),
-                number(you.strength()), standings.rankOf(you.world(), you), home.size()));
-        if (you.balakStrength() != Standings.BASELINE) {
-            lines.add(Component.translatable("betterloka.calculator.stands", "Balak", number(you.balakStrength()),
-                    standings.rankOf("bigboi", you), standings.ranking("bigboi").size()));
-        } else {
-            lines.add(Component.translatable("betterloka.calculator.balak_untouched", number(you.balakStrength())));
+        String world = world();
+        Standings.Side chosen = simOpponent(standings);
+        double most = 1;
+        List<Standings.Row> ranking = standings.ranking(world, you);
+        for (Standings.Row row : ranking) {
+            most = Math.max(most, row.strength());
         }
 
-        int height = 2 * PAD + LINE + 2 + lines.size() * LINE - 1;
-        GuiTheme.panel(context, left, y, width, height);
-        context.fill(left, y, left + 2, y + height, GuiTheme.ACCENT);
-        int lineY = y + PAD;
-        context.text(this.font, Component.literal(you.name()).withStyle(ChatFormatting.BOLD), left + PAD + 2, lineY, GuiTheme.ACCENT);
-        lineY += LINE + 2;
-        for (int i = 0; i < lines.size(); i++) {
-            context.text(this.font, lines.get(i), left + PAD + 2, lineY, i == 0 ? GuiTheme.MUTED : GuiTheme.TEXT);
-            lineY += LINE;
+        // Columns, from the right: what a loss costs, what a win gives, the Strength with its bar.
+        Component winHeading = Component.translatable("betterloka.calculator.col_win");
+        Component loseHeading = Component.translatable("betterloka.calculator.col_lose");
+        int pill = Math.max(34, Math.max(this.font.width(winHeading), this.font.width(loseHeading)) + 4);
+        int loseX = left + width - 4 - pill;
+        int winX = loseX - 4 - pill;
+        int barW = Math.max(30, Math.min(90, width / 5));
+        int barX = winX - 10 - barW;
+        int nameX = left + 26;
+        int nameW = Math.max(30, barX - 30 - nameX);
+
+        context.text(this.font, fit(Component.translatable("betterloka.calculator.pick").getString(), barX - 30 - left - 4), left + 4, y + 2, HelperUi.GOLD);
+        rightText(context, Component.translatable("betterloka.town_finder.strength"), barX + barW, y + 2, HelperUi.MUTED);
+        context.centeredText(this.font, winHeading, winX + pill / 2, y + 2, GuiTheme.GOOD);
+        context.centeredText(this.font, loseHeading, loseX + pill / 2, y + 2, GuiTheme.BAD);
+        y += LINE + 4;
+
+        double yours = you.strengthOn(world);
+        for (Standings.Row row : ranking) {
+            boolean self = row.side().id().equals(you.id());
+            boolean picked = !self && chosen != null && chosen.id().equals(row.side().id());
+            boolean hover = !self && overInList(left, y, width, ROW_H);
+            int rowW = width - 1;
+            if (self) {
+                HelperUi.round(context, left, y, rowW, ROW_H - 1, 3, HelperUi.alpha(YOU, 0x28));
+            } else if (picked) {
+                HelperUi.framed(context, left, y, rowW, ROW_H - 1, 3, HelperUi.CARD_HOVER, HelperUi.GOLD);
+            } else if (hover) {
+                HelperUi.framed(context, left, y, rowW, ROW_H - 1, 3, HelperUi.CARD_HOVER, HelperUi.CARD_EDGE_HOVER);
+            }
+            int ty = y + 4;
+            context.centeredText(this.font, String.valueOf(row.rank()), left + 13, ty, row.rank() == 1 ? HelperUi.GOLD : HelperUi.MUTED);
+            context.text(this.font, fit(row.side().name(), nameW), nameX, ty, self ? YOU : picked ? HelperUi.GOLD_LIGHT : HelperUi.TEXT);
+            String strength = number(row.strength());
+            context.text(this.font, strength, barX - 4 - this.font.width(strength), ty, self ? YOU : HelperUi.TEXT);
+            HelperUi.round(context, barX, ty + 2, barW, 4, 2, HelperUi.CARD_EDGE);
+            HelperUi.round(context, barX, ty + 2, (int) Math.max(4, barW * row.strength() / most), 4, 2, self ? YOU : HelperUi.MUTED);
+            if (self) {
+                context.centeredText(this.font, Component.translatable("betterloka.calculator.you"), (winX + loseX + pill) / 2, ty, YOU);
+            } else {
+                StrengthMath.Stakes stakes = StrengthMath.stakes(yours, row.strength(), kAgainst(standings, row.side()));
+                if (stakes.tooLittle()) {
+                    context.centeredText(this.font, fit(Component.translatable("betterloka.calculator.not_allowed").getString(), pill * 2 + 4),
+                            (winX + loseX + pill) / 2, ty, HelperUi.FAINT);
+                } else {
+                    pill(context, gain(stakes.ifFirstWins()), winX, y + 2, pill, GuiTheme.GOOD);
+                    pill(context, loss(stakes.ifSecondWins()), loseX, y + 2, pill, GuiTheme.BAD);
+                }
+                if (hover) {
+                    tip = stakes.tooLittle() ? Component.translatable("betterloka.calculator.too_little")
+                            : !balak && row.rank() <= 3 ? Component.translatable("betterloka.calculator.players_needed", 5 - row.rank()) : null;
+                }
+                Standings.Side side = row.side();
+                hits.add(new Hit(left, y, width, ROW_H, () -> pick(side)));
+            }
+            y += ROW_H;
         }
-        return y + height;
+        return y + 2 - top;
     }
 
-    /** Every fight on the books this side is in: which way round, against whom, and what is at stake. */
-    private int drawFights(GuiGraphicsExtractor context, Standings standings, FightWatch watch, long now,
-                           int left, int y, int width) {
+    /** A number on a wash of its own colour. */
+    private void pill(GuiGraphicsExtractor context, String text, int x, int y, int width, int color) {
+        HelperUi.round(context, x, y, width, 12, 4, HelperUi.alpha(color, 0x30));
+        context.centeredText(this.font, text, x + width / 2, y + 2, color);
+    }
+
+    /** The declared fight the answer below is about: the one clicked, else the first with Strength at stake. */
+    private ScheduledFight chosenFight(Standings standings) {
+        ScheduledFight first = null;
+        for (ScheduledFight fight : fightsOf(match.side())) {
+            if (standings.forecast(fight) != null) {
+                if (fight.id() != null && fight.id().equals(pickedFight)) {
+                    return fight;
+                }
+                first = first == null ? fight : first;
+            }
+        }
+        return first;
+    }
+
+    /** Every fight on the books this side is in, a card each: a sword for an attack, a shield for a defence. */
+    private int drawDeclared(GuiGraphicsExtractor context, Standings standings, FightWatch watch, long now, int left, int y, int width) {
+        int top = y;
         Standings.Side you = match.side();
-        context.text(this.font, Component.translatable("betterloka.calculator.fights").withStyle(ChatFormatting.BOLD),
-                left, y, GuiTheme.TEXT);
-        y += LINE + 3;
         List<ScheduledFight> mine = fightsOf(you);
         if (mine.isEmpty()) {
-            Component none = watch.updatedAt() == 0
+            return message(context, Items.OAK_SIGN, watch.updatedAt() == 0
                     ? Component.translatable(watch.failed() ? "betterloka.fights.unreachable" : "betterloka.fights.loading")
-                    : Component.translatable("betterloka.calculator.no_fights", you.name());
-            return wrap(context, none, left + PAD, y, width - PAD, watch.failed() ? GuiTheme.BAD : GuiTheme.MUTED) + 2;
+                    : Component.translatable("betterloka.calculator.no_fights", you.name()), watch.failed() ? GuiTheme.BAD : HelperUi.TEXT);
         }
+        ScheduledFight chosen = chosenFight(standings);
         for (ScheduledFight fight : mine) {
-            y = drawFight(context, standings, fight, now, left, y, width) + 4;
-        }
-        return y - 4;
-    }
+            boolean attacking = isSide(you, fight.attackerAllianceId(), fight.attackerTownId());
+            Standings.Forecast forecast = standings.forecast(fight);
+            boolean picked = fight == chosen;
+            boolean hover = overInList(left, y, width, CARD_H);
+            HelperUi.framed(context, left, y, width - 1, CARD_H, 4, hover || picked ? HelperUi.CARD_HOVER : HelperUi.CARD,
+                    picked ? HelperUi.GOLD : hover ? HelperUi.CARD_EDGE_HOVER : HelperUi.CARD_EDGE);
+            HelperUi.round(context, left + 5, y + 5, 24, 24, 4, HelperUi.ICON_TILE);
+            icon(context, attacking ? Items.IRON_SWORD : Items.SHIELD, left + 9, y + 9, 16);
 
-    private int drawFight(GuiGraphicsExtractor context, Standings standings, ScheduledFight fight, long now,
-                          int left, int y, int width) {
-        Standings.Side you = match.side();
-        boolean attacking = isSide(you, fight.attackerAllianceId(), fight.attackerTownId());
-        Standings.Forecast forecast = standings.forecast(fight);
-        int inner = width - 2 * PAD - 2;
-        int tx = left + PAD + 2;
-
-        // Measured first, so the card is drawn behind its own text.
-        List<FormattedCharSequence> body = new ArrayList<>();
-        List<Integer> colors = new ArrayList<>();
-        String where = FightsPanel.where(fight, null);
-        if (forecast == null) {
-            add(body, colors, Component.literal(where), inner, GuiTheme.MUTED);
-            String reason = !fight.defended()
-                    ? (StrengthMath.isBalak(fight.world()) ? "betterloka.calculator.neutral_balak" : "betterloka.calculator.neutral")
-                    : !StrengthMath.countsForStrength(fight.world()) ? "betterloka.calculator.rivina"
-                    : "betterloka.calculator.unknown_strength";
-            add(body, colors, Component.translatable(reason), inner, GuiTheme.MUTED);
-        } else {
-            Standings.Side them = attacking ? forecast.defender() : forecast.attacker();
-            double yours = attacking ? forecast.attackerStrength() : forecast.defenderStrength();
-            double theirs = attacking ? forecast.defenderStrength() : forecast.attackerStrength();
-            int win = attacking ? forecast.attackerWin() : forecast.defenderWin();
-            int lose = attacking ? forecast.defenderWin() : forecast.attackerWin();
-            add(body, colors, Component.translatable("betterloka.calculator.fight_facts", where, number(yours),
-                    number(theirs), forecast.k()), inner, GuiTheme.MUTED);
-
-            List<Standings.Row> won = them == null ? List.of() : standings.rankingAfter(fight.world(), you, them, win);
-            List<Standings.Row> lost = them == null ? List.of() : standings.rankingAfter(fight.world(), them, you, lose);
-            String continent = continentName(fight.world());
-            add(body, colors, Component.translatable("betterloka.calculator.win", gain(win), number(yours + win),
-                    places(won, you), continent), inner, GuiTheme.GOOD);
-            add(body, colors, Component.translatable("betterloka.calculator.lose", loss(lose), number(yours - lose),
-                    places(lost, you), continent), inner, GuiTheme.BAD);
-            if (!won.isEmpty()) {
-                add(body, colors, Component.translatable("betterloka.calculator.top_after_win", top(won)), inner, GuiTheme.MUTED);
-                add(body, colors, Component.translatable("betterloka.calculator.top_after_loss", top(lost)), inner, GuiTheme.MUTED);
+            String status = FightsPanel.status(fight, now);
+            int right = left + width - 8;
+            int numbers = 0;
+            if (forecast != null && !forecast.tooLittle()) {
+                numbers = 2 * 34 + 4;
+                pill(context, gain(attacking ? forecast.attackerWin() : forecast.defenderWin()), right - numbers, y + 18, 34, GuiTheme.GOOD);
+                pill(context, loss(attacking ? forecast.defenderWin() : forecast.attackerWin()), right - 34, y + 18, 34, GuiTheme.BAD);
             }
-            if (forecast.tooLittle()) {
-                add(body, colors, Component.translatable("betterloka.calculator.too_little"), inner, GuiTheme.LIVE);
+            context.text(this.font, status, right - this.font.width(status), y + 6, FightsPanel.statusColor(fight, now));
+            int tx = left + 35;
+            String opponent = attacking ? (fight.defended() ? FightsPanel.defenderName(fight)
+                    : Component.translatable("betterloka.fights.neutral").getString()) : FightsPanel.attackerName(fight);
+            String headline = Component.translatable(attacking ? "betterloka.calculator.you_attack" : "betterloka.calculator.you_defend", opponent).getString();
+            context.text(this.font, fit(headline, right - this.font.width(status) - 8 - tx), tx, y + 6, HelperUi.TEXT);
+            Component under = Component.literal(FightsPanel.where(fight, null));
+            int underColor = HelperUi.MUTED;
+            if (forecast == null) {
+                under = Component.translatable(!fight.defended()
+                        ? (StrengthMath.isBalak(fight.world()) ? "betterloka.calculator.neutral_balak" : "betterloka.calculator.neutral")
+                        : !StrengthMath.countsForStrength(fight.world()) ? "betterloka.calculator.rivina"
+                        : "betterloka.calculator.unknown_strength");
+            } else if (forecast.tooLittle()) {
+                under = Component.translatable("betterloka.calculator.not_allowed");
+                underColor = GuiTheme.LIVE;
             }
+            context.text(this.font, fit(under.getString(), right - (numbers == 0 ? 0 : numbers + 8) - tx), tx, y + 19, underColor);
+            if (hover && (forecast == null || forecast.tooLittle())) {
+                tip = forecast == null ? under : Component.translatable("betterloka.calculator.too_little");
+            }
+            if (forecast != null) {
+                hits.add(new Hit(left, y, width, CARD_H, () -> pickedFight = fight.id()));
+            }
+            y += CARD_H + 4;
         }
-
-        int height = 2 * PAD + LINE + 2 + body.size() * LINE - 1;
-        int color = attacking ? FightsPanel.ATTACKER : FightsPanel.DEFENDER;
-        GuiTheme.panel(context, left, y, width, height);
-        context.fill(left, y, left + 2, y + height, color);
-
-        String opponent = attacking ? (fight.defended() ? FightsPanel.defenderName(fight)
-                : Component.translatable("betterloka.fights.neutral").getString()) : FightsPanel.attackerName(fight);
-        Component headline = Component.translatable(attacking ? "betterloka.calculator.you_attack"
-                : "betterloka.calculator.you_defend", opponent).withStyle(ChatFormatting.BOLD);
-        String status = FightsPanel.status(fight, now);
-        int statusWidth = this.font.width(status);
-        context.text(this.font, this.font.split(headline, Math.max(40, inner - statusWidth - 6)).get(0), tx, y + PAD, color);
-        context.text(this.font, status, left + width - PAD - statusWidth, y + PAD, FightsPanel.statusColor(fight, now));
-        int lineY = y + PAD + LINE + 2;
-        for (int i = 0; i < body.size(); i++) {
-            context.text(this.font, body.get(i), tx, lineY, colors.get(i));
-            lineY += LINE;
-        }
-        return y + height;
-    }
-
-    private void add(List<FormattedCharSequence> lines, List<Integer> colors, Component text, int width, int color) {
-        for (FormattedCharSequence line : this.font.split(text, Math.max(40, width))) {
-            lines.add(line);
-            colors.add(color);
-        }
+        return y - top;
     }
 
     /** {@code #2 → #1}, or just {@code #2} when the fight leaves the side where it was. */
@@ -654,20 +918,6 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         }
         return "?";
     }
-
-    /** {@code 1. Primate Pact 421 · 2. Golden Hooligans 393 · 3. Crownlands 176}. */
-    private static String top(List<Standings.Row> ranking) {
-        StringBuilder out = new StringBuilder();
-        for (Standings.Row row : ranking.subList(0, Math.min(TOP_SHOWN, ranking.size()))) {
-            if (!out.isEmpty()) {
-                out.append("  ·  ");
-            }
-            out.append(row.rank()).append(". ").append(row.side().name()).append(' ').append(number(row.strength()));
-        }
-        return out.toString();
-    }
-
-    // ---- simulation ----
 
     /**
      * Who the simulation's next fight is against: the side picked in the table, else the other side
@@ -732,260 +982,298 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         return simResult;
     }
 
-    /** Fights played out in a row: buttons to add them, each fight as it went, and where they leave everybody. */
-    private int drawSimulation(GuiGraphicsExtractor context, Standings standings, int left, int y, int width,
-                               int mouseX, int mouseY) {
+    // ---- several fights in a row ----
+
+    /** Two buttons play the next fight; every one played stands as a bar as high as the Strength it left. */
+    private int drawSeries(GuiGraphicsExtractor context, Standings standings, int left, int y, int width) {
+        int top = y;
         String world = world();
         keepSimulationFor(match.side().id() + "|" + world);
-        context.text(this.font, Component.translatable("betterloka.calculator.sim").withStyle(ChatFormatting.BOLD),
-                left, y, GuiTheme.TEXT);
-        y += LINE + 3;
-
         Standings.Side opponent = simOpponent(standings);
         if (opponent == null) {
-            return wrap(context, Component.translatable("betterloka.calculator.sim_nobody", continentName(world)),
-                    left + PAD, y, width - PAD, GuiTheme.MUTED) + 2;
+            return message(context, Items.BARRIER, Component.translatable("betterloka.calculator.sim_nobody", continentName(world)), HelperUi.TEXT);
         }
         Simulation.Result result = simulation(standings);
-        double yours = result.end();
-        double theirs = opponent.strengthOn(world);
-        for (Simulation.Step step : result.steps()) {
-            if (step.opponent().id().equals(opponent.id())) {
-                theirs = step.themAfter();
-            }
-        }
-        int k = kAgainst(standings, opponent);
-        StrengthMath.Stakes next = StrengthMath.stakes(yours, theirs, k);
-        Component against = Component.translatable("betterloka.calculator.sim_opponent", opponent.name(),
-                number(theirs), k);
-        context.text(this.font, against, left + PAD, y, GuiTheme.TEXT);
-        Component change = Component.translatable("betterloka.calculator.sim_change_hint");
-        if (this.font.width(against) + this.font.width(change) + PAD + 16 < width) {
-            context.text(this.font, change, left + width - this.font.width(change), y, 0xFF7A7A88);
-        }
-        y += LINE + 1;
-        Component nextFight = next.tooLittle() ? Component.translatable("betterloka.calculator.sim_next_blocked")
-                : Component.translatable("betterloka.calculator.sim_next", gain(next.ifFirstWins()), loss(next.ifSecondWins()));
-        context.text(this.font, nextFight, left + PAD, y, next.tooLittle() ? GuiTheme.LIVE : GuiTheme.MUTED);
-        y += LINE + 4;
-
-        // The buttons.
-        int x = left + PAD;
         boolean full = simulated.size() >= Simulation.MAX_FIGHTS;
-        x = simChip(context, "betterloka.calculator.sim_win1", GuiTheme.GOOD, x, y, mouseX, mouseY, !full,
-                () -> simulate(opponent, 1, true));
-        x = simChip(context, "betterloka.calculator.sim_lose1", GuiTheme.BAD, x, y, mouseX, mouseY, !full,
-                () -> simulate(opponent, 1, false));
-        x = simChip(context, "betterloka.calculator.sim_win5", GuiTheme.GOOD, x, y, mouseX, mouseY, !full,
-                () -> simulate(opponent, 5, true));
-        x = simChip(context, "betterloka.calculator.sim_lose5", GuiTheme.BAD, x, y, mouseX, mouseY, !full,
-                () -> simulate(opponent, 5, false));
-        x = simChip(context, "betterloka.calculator.sim_undo", GuiTheme.ACCENT, x + 6, y, mouseX, mouseY,
-                !simulated.isEmpty(), () -> {
+
+        // The buttons: green for a win, red for a loss, and the two that take them back.
+        int x = left + 2;
+        y += 2;
+        x = playButton(context, "✔ " + Component.translatable("betterloka.calculator.sim_win").getString(), GuiTheme.GOOD, x, y, !full,
+                "betterloka.calculator.sim_win_tip", () -> simulate(opponent, 1, true));
+        x = playButton(context, "✘ " + Component.translatable("betterloka.calculator.sim_lose").getString(), GuiTheme.BAD, x, y, !full,
+                "betterloka.calculator.sim_lose_tip", () -> simulate(opponent, 1, false));
+        x = playButton(context, "✔ ×5", GuiTheme.GOOD, x + 4, y, !full, "betterloka.calculator.sim_win5_tip", () -> simulate(opponent, 5, true));
+        x = playButton(context, "✘ ×5", GuiTheme.BAD, x, y, !full, "betterloka.calculator.sim_lose5_tip", () -> simulate(opponent, 5, false));
+        x = playButton(context, Component.translatable("betterloka.calculator.sim_undo").getString(), HelperUi.MUTED, x + 4, y,
+                !simulated.isEmpty(), null, () -> {
                     simulated.remove(simulated.size() - 1);
                     simResult = null;
                 });
-        simChip(context, "betterloka.calculator.sim_clear", GuiTheme.ACCENT, x, y, mouseX, mouseY,
-                !simulated.isEmpty(), () -> {
+        playButton(context, Component.translatable("betterloka.calculator.sim_clear").getString(), HelperUi.MUTED, x, y,
+                !simulated.isEmpty(), null, () -> {
                     simulated.clear();
                     simResult = null;
                 });
+        y += 21;
+
+        // Against whom, and the way to change it.
+        String against = Component.translatable("betterloka.calculator.sim_against", opponent.name()).getString();
+        Component change = Component.translatable("betterloka.calculator.sim_change");
+        int changeW = this.font.width(change) + 10;
+        against = fit(against, width - changeW - 14);
+        context.text(this.font, against, left + 4, y + 2, HelperUi.TEXT);
+        int cx = left + 4 + this.font.width(against) + 6;
+        boolean overChange = overInList(cx, y, changeW, 12);
+        HelperUi.framed(context, cx, y, changeW, 12, 3, HelperUi.ICON_TILE, overChange ? HelperUi.GOLD : HelperUi.CARD_EDGE_HOVER);
+        context.text(this.font, change, cx + 5, y + 2, overChange ? HelperUi.GOLD_LIGHT : HelperUi.MUTED);
+        hits.add(new Hit(cx, y, changeW, 12, () -> show(View.RIVALS)));
         y += 17;
 
         if (result.steps().isEmpty()) {
-            return wrap(context, Component.translatable("betterloka.calculator.sim_empty"), left + PAD, y,
-                    width - PAD, GuiTheme.MUTED) + 2;
+            return wrap(context, Component.translatable("betterloka.calculator.sim_empty"), left + 4, y, width - 8, HelperUi.MUTED) + 2 - top;
         }
 
-        // Each fight: columns from the right — the place, the other side's Strength, yours, the change.
-        int rankRight = left + width - PAD;
-        int themRight = rankRight - 62;
-        int youRight = themRight - 66;
-        int changeRight = youRight - 58;
-        int textX = left + PAD + 16;
-        int textWidth = Math.max(40, changeRight - 34 - textX);
-        for (Simulation.Step step : result.steps()) {
-            int color = !step.allowed() ? GuiTheme.LIVE : step.win() ? GuiTheme.GOOD : GuiTheme.BAD;
-            context.text(this.font, step.number() + ".", left + PAD, y, GuiTheme.MUTED);
-            if (!step.allowed()) {
-                Component blocked = Component.translatable("betterloka.calculator.sim_step_blocked", step.opponent().name());
-                context.text(this.font, this.font.plainSubstrByWidth(blocked.getString(), width - PAD - 16 - PAD), textX, y, color);
-                y += LINE + 1;
-                continue;
-            }
-            Component what = Component.translatable(step.win() ? "betterloka.calculator.sim_step_win"
-                    : "betterloka.calculator.sim_step_loss", step.opponent().name());
-            context.text(this.font, this.font.plainSubstrByWidth(what.getString(), textWidth), textX, y, color);
-            String moved = step.win() ? gain(step.change()) : loss(step.change());
-            rightText(context, Component.literal(moved), changeRight, y, color);
-            rightText(context, Component.translatable("betterloka.calculator.sim_you", number(step.youAfter())), youRight, y, GuiTheme.TEXT);
-            rightText(context, Component.translatable("betterloka.calculator.sim_them", number(step.themAfter())), themRight, y, GuiTheme.MUTED);
-            String place = step.rankBefore() == step.rankAfter() ? "#" + step.rankAfter()
-                    : "#" + step.rankBefore() + " → #" + step.rankAfter();
-            rightText(context, Component.literal(place), rankRight, y,
-                    step.rankAfter() < step.rankBefore() ? GuiTheme.GOOD : step.rankAfter() > step.rankBefore() ? GuiTheme.BAD : GuiTheme.MUTED);
-            y += LINE + 1;
-        }
-
-        // Where they leave everybody.
-        y += 3;
-        GuiTheme.separator(context, left + PAD, y - 2, width - 2 * PAD);
+        // Where it all leads, large.
         int net = result.net();
-        Component summary = Component.translatable("betterloka.calculator.sim_summary", number(result.start()),
-                number(result.end()), net == 0 ? "0" : net > 0 ? "+" + net : String.valueOf(net), result.startRank(),
-                result.endRank(), continentName(world), result.counted());
-        y = wrap(context, summary.copy().withStyle(ChatFormatting.BOLD), left + PAD, y + 2, width - PAD,
-                net > 0 ? GuiTheme.GOOD : net < 0 ? GuiTheme.BAD : GuiTheme.TEXT);
-        StringBuilder top = new StringBuilder();
-        boolean youShown = false;
-        for (Standings.Row row : result.ranking()) {
-            boolean self = row.side().id().equals(match.side().id());
-            if (row.rank() > 3 && !(self && !youShown)) {
-                continue;
-            }
-            youShown |= self;
-            if (!top.isEmpty()) {
-                top.append("  ·  ");
-            }
-            String arrow = row.before() == row.rank() ? "" : row.before() > row.rank() ? " ↑" : " ↓";
-            top.append(row.rank()).append(". ").append(row.side().name()).append(' ').append(number(row.strength())).append(arrow);
+        int netColor = net > 0 ? GuiTheme.GOOD : net < 0 ? GuiTheme.BAD : HelperUi.TEXT;
+        String moved = number(result.start()) + " → " + number(result.end());
+        big(context, moved, left + 4, y, 1.5f, HelperUi.TEXT);
+        int nx = left + 4 + Math.round(this.font.width(moved) * 1.5f) + 8;
+        String netText = net == 0 ? "0" : net > 0 ? "+" + net : String.valueOf(net);
+        big(context, netText, nx, y, 1.5f, netColor);
+        nx += Math.round(this.font.width(netText) * 1.5f) + 12;
+        String place = (result.startRank() == result.endRank() ? "#" + result.endRank() : "#" + result.startRank() + " → #" + result.endRank())
+                + " · " + continentName(world);
+        context.text(this.font, fit(place, left + width - 4 - nx), nx, y + 3, result.endRank() < result.startRank() ? GuiTheme.GOOD
+                : result.endRank() > result.startRank() ? GuiTheme.BAD : HelperUi.MUTED);
+        y += 17;
+
+        int chart = Math.max(26, Math.min(70, listBottom() - y - 4 - Math.max(0, top - scroll.contentTop())));
+        double low = result.start();
+        double high = result.start();
+        for (Simulation.Step step : result.steps()) {
+            low = Math.min(low, step.youAfter());
+            high = Math.max(high, step.youAfter());
         }
-        y = wrap(context, Component.translatable("betterloka.calculator.sim_ranking", top.toString()), left + PAD, y,
-                width - PAD, GuiTheme.MUTED);
-        if (simulated.size() >= Simulation.MAX_FIGHTS) {
-            y = wrap(context, Component.translatable("betterloka.calculator.sim_full", Simulation.MAX_FIGHTS), left + PAD,
-                    y, width - PAD, GuiTheme.LIVE);
+        double span = Math.max(10, high - low);
+        int slot = Math.max(6, Math.min(30, (width - 8) / result.steps().size()));
+        int barTop = y + LINE;
+        int barRoom = chart - LINE - 6;
+        for (Simulation.Step step : result.steps()) {
+            int bx = left + 4 + (step.number() - 1) * slot;
+            int height = 6 + (int) Math.round(barRoom * (step.youAfter() - low) / span);
+            int color = !step.allowed() ? HelperUi.FAINT : step.win() ? GuiTheme.GOOD : GuiTheme.BAD;
+            boolean hover = overInList(bx, y, slot, chart);
+            int by = barTop + barRoom + 6 - height;
+            HelperUi.round(context, bx, by, slot - 2, height, 2, HelperUi.alpha(color, hover ? 0xFF : 0xB0));
+            String label = !step.allowed() ? "–" : step.win() ? "+" + step.change() : "-" + step.change();
+            if (this.font.width(label) <= slot) {
+                context.centeredText(this.font, label, bx + (slot - 2) / 2, by - 9, color);
+            }
+            if (hover) {
+                tip = !step.allowed() ? Component.translatable("betterloka.calculator.sim_step_blocked", step.opponent().name())
+                        : Component.translatable(step.win() ? "betterloka.calculator.sim_step_win" : "betterloka.calculator.sim_step_loss",
+                                step.number(), step.opponent().name(), number(step.youBefore()), number(step.youAfter()), step.rankAfter());
+            }
         }
-        return y;
+        y += chart + 2;
+        if (full) {
+            y = wrap(context, Component.translatable("betterloka.calculator.sim_full", Simulation.MAX_FIGHTS), left + 4, y, width - 8, GuiTheme.LIVE);
+        }
+        return y + 2 - top;
     }
 
-    /** A clickable chip; returns where the next one goes. */
-    private int simChip(GuiGraphicsExtractor context, String key, int color, int x, int y, int mouseX, int mouseY,
-                        boolean active, Runnable action) {
-        Component label = Component.translatable(key);
-        int chipWidth = this.font.width(label) + 10;
-        boolean hover = active && mouseX >= x && mouseX < x + chipWidth && mouseY >= y && mouseY < y + 13
-                && mouseY >= scroll.viewportTop() && mouseY < scroll.viewportBottom();
-        int shown = !active ? Theme.navy(0xFF4A4A5A) : hover ? color : (color & 0x00FFFFFF) | 0xA0000000;
-        GuiTheme.chip(context, x, y, chipWidth, 13, shown);
-        context.text(this.font, label, x + 5, y + 3, !active ? 0xFF6A6A78 : hover ? color : GuiTheme.TEXT);
+    /** A coloured button in the list; returns where the next one goes. */
+    private int playButton(GuiGraphicsExtractor context, String label, int color, int x, int y, boolean active, String tipKey, Runnable action) {
+        int w = this.font.width(label) + 12;
+        boolean hover = active && overInList(x, y, w, 17);
+        HelperUi.framed(context, x, y, w, 17, 4, HelperUi.mix(HelperUi.ICON_TILE, color, !active ? 0f : hover ? 0.45f : 0.2f),
+                !active ? HelperUi.CARD_EDGE : hover ? color : HelperUi.mix(HelperUi.ICON_TILE, color, 0.6f));
+        context.text(this.font, label, x + 6, y + 5, active ? HelperUi.TEXT : HelperUi.FAINT);
         if (active) {
-            hits.add(new Hit(x, y, chipWidth, 13, action));
+            hits.add(new Hit(x, y, w, 17, action));
+            if (hover && tipKey != null) {
+                tip = Component.translatable(tipKey);
+            }
         }
-        return x + chipWidth + 4;
+        return x + w + 3;
     }
 
-    /** The continent's ranking, with what a win or a loss against each side would be worth. */
-    private int drawTable(GuiGraphicsExtractor context, Standings standings, int left, int y, int width,
-                          int mouseX, int mouseY) {
+    // ---- numbers typed by hand ----
+
+    private void drawManualLabels(GuiGraphicsExtractor context) {
+        int boxes = balak ? 2 : 3;
+        int share = contentWidth() / boxes;
+        int y = manualY() - LINE - 3;
+        for (int i = 0; i < boxes; i++) {
+            Component label = Component.translatable(BOX_LABELS[i]);
+            context.centeredText(this.font, label, left() + share * i + share / 2, y, i == 0 ? YOU : i == 1 ? THEM : HelperUi.MUTED);
+        }
+        int under = manualY() + 18 + 5;
+        if (under + LINE <= listBottom()) {
+            context.centeredText(this.font, fit(Component.translatable("betterloka.calculator.manual_hint").getString(), contentWidth() - 8),
+                    left() + contentWidth() / 2, under, HelperUi.FAINT);
+        }
+    }
+
+    // ---- step three: the answer ----
+
+    /** The fight the answer is about, by which way of choosing it is open; {@code null} while there is none. */
+    private Duel duel(Standings standings) {
+        if (view == View.MANUAL) {
+            Double you = parse(manualYou);
+            Double them = parse(manualThem);
+            Double level = parse(manualLevel);
+            if (you == null || them == null) {
+                return null;
+            }
+            int k = balak ? StrengthMath.BALAK_K : StrengthMath.kFactor(level == null ? StrengthMath.MAX_TOWN_LEVEL : level);
+            StrengthMath.Stakes stakes = StrengthMath.stakes(you, them, k);
+            return new Duel(null, Component.translatable("betterloka.calculator.side_you").getString(), you,
+                    Component.translatable("betterloka.calculator.side_them").getString(), them, k, stakes.ifFirstWins(),
+                    stakes.ifSecondWins(), stakes.tooLittle(), null, null);
+        }
+        if (match == null || standings.isEmpty()) {
+            return null;
+        }
         Standings.Side you = match.side();
+        if (view == View.DECLARED) {
+            ScheduledFight fight = chosenFight(standings);
+            if (fight == null) {
+                return null;
+            }
+            Standings.Forecast forecast = standings.forecast(fight);
+            boolean attacking = isSide(you, fight.attackerAllianceId(), fight.attackerTownId());
+            Standings.Side them = attacking ? forecast.defender() : forecast.attacker();
+            int win = attacking ? forecast.attackerWin() : forecast.defenderWin();
+            int lose = attacking ? forecast.defenderWin() : forecast.attackerWin();
+            return new Duel(fight.world(), you.name(), attacking ? forecast.attackerStrength() : forecast.defenderStrength(),
+                    attacking ? FightsPanel.defenderName(fight) : FightsPanel.attackerName(fight),
+                    attacking ? forecast.defenderStrength() : forecast.attackerStrength(), forecast.k(), win, lose, forecast.tooLittle(),
+                    them == null ? null : places(standings.rankingAfter(fight.world(), you, them, win), you),
+                    them == null ? null : places(standings.rankingAfter(fight.world(), them, you, lose), you));
+        }
+        Standings.Side them = simOpponent(standings);
+        if (them == null) {
+            return null;
+        }
         String world = world();
-        context.text(this.font, Component.translatable("betterloka.calculator.table", continentName(world))
-                .withStyle(ChatFormatting.BOLD), left, y, GuiTheme.TEXT);
-        Component hint = Component.translatable("betterloka.calculator.table_hint");
-        if (this.font.width(hint) + this.font.width(Component.translatable("betterloka.calculator.table",
-                continentName(world)).withStyle(ChatFormatting.BOLD)) + 12 < width) {
-            context.text(this.font, hint, left + width - this.font.width(hint), y, 0xFF7A7A88);
-        }
-        y += LINE + 3;
-
-        // Columns, from the right: the note, what a loss costs, what a win gains, the Strength.
-        // Each as wide as its heading needs in this language, and never narrower than its numbers.
-        Component strengthHeading = Component.translatable("betterloka.town_finder.strength");
-        Component winHeading = Component.translatable("betterloka.calculator.col_win");
-        Component loseHeading = Component.translatable("betterloka.calculator.col_lose");
-        int noteWidth = Math.max(90, Math.min(150, width / 3));
-        int noteX = left + width - noteWidth;
-        int loseRight = noteX - 10;
-        int winRight = loseRight - Math.max(36, this.font.width(loseHeading) + 8);
-        int strengthRight = winRight - Math.max(36, this.font.width(winHeading) + 8);
-        int nameX = left + PAD + 20;
-        int nameWidth = Math.max(40, strengthRight - Math.max(36, this.font.width(strengthHeading) + 8) - nameX);
-
-        rightText(context, strengthHeading, strengthRight, y, GuiTheme.MUTED);
-        rightText(context, winHeading, winRight, y, GuiTheme.MUTED);
-        rightText(context, loseHeading, loseRight, y, GuiTheme.MUTED);
-        context.text(this.font, "#", left + PAD, y, GuiTheme.MUTED);
-        y += LINE + 1;
-        GuiTheme.separator(context, left, y, width);
-        y += 3;
-
         double yours = you.strengthOn(world);
-        for (Standings.Row row : standings.ranking(world, you)) {
-            boolean self = row.side().id().equals(you.id());
-            boolean picked = row.side().id().equals(pickedId);
-            boolean hover = !self && mouseX >= left && mouseX < left + width && mouseY >= y - 1 && mouseY < y + LINE + 1
-                    && mouseY >= scroll.viewportTop() && mouseY < scroll.viewportBottom();
-            if (self) {
-                context.fill(left, y - 1, left + width, y + LINE, 0x304FC3F7);
-                context.fill(left, y - 1, left + 2, y + LINE, GuiTheme.ACCENT);
-            } else if (picked || hover) {
-                context.fill(left, y - 1, left + width, y + LINE, picked ? 0x40FFFFFF : 0x20FFFFFF);
+        double theirs = them.strengthOn(world);
+        Map<String, Double> strengths = new HashMap<>();
+        if (view == View.SERIES) {
+            keepSimulationFor(you.id() + "|" + world);
+            for (Standings.Row row : simulation(standings).ranking()) {
+                strengths.put(row.side().id(), row.strength());
             }
-            context.text(this.font, String.valueOf(row.rank()), left + PAD, y, self ? GuiTheme.ACCENT : GuiTheme.MUTED);
-            context.text(this.font, this.font.plainSubstrByWidth(row.side().name(), nameWidth), nameX, y,
-                    self ? GuiTheme.ACCENT : GuiTheme.TEXT);
-            rightText(context, Component.literal(number(row.strength())), strengthRight, y, GuiTheme.TEXT);
-            if (self) {
-                context.text(this.font, Component.translatable("betterloka.calculator.you"), noteX, y, GuiTheme.ACCENT);
-            } else {
-                StrengthMath.Stakes stakes = StrengthMath.stakes(yours, row.strength(), kAgainst(standings, row.side()));
-                rightText(context, Component.literal(gain(stakes.ifFirstWins())), winRight, y, GuiTheme.GOOD);
-                rightText(context, Component.literal(loss(stakes.ifSecondWins())), loseRight, y, GuiTheme.BAD);
-                Component note = null;
-                int noteColor = GuiTheme.MUTED;
-                if (stakes.tooLittle()) {
-                    note = Component.translatable("betterloka.calculator.not_allowed");
-                    noteColor = GuiTheme.LIVE;
-                } else if (!balak && row.rank() <= 3) {
-                    note = Component.translatable("betterloka.calculator.players_needed", 5 - row.rank());
-                } else if (stakes.k() != StrengthMath.MAX_K && !balak) {
-                    note = Component.literal("k " + stakes.k());
-                }
-                if (note != null) {
-                    context.text(this.font, this.font.plainSubstrByWidth(note.getString(), noteWidth), noteX, y, noteColor);
-                }
-                Standings.Side side = row.side();
-                hits.add(new Hit(left, y - 1, width, LINE + 1, () -> {
-                    pickedId = side.id();
-                    filledFor = null;
-                }));
-            }
-            y += LINE + 1;
+            yours = strengths.getOrDefault(you.id(), yours);
+            theirs = strengths.getOrDefault(them.id(), theirs);
         }
-        return y;
+        int k = kAgainst(standings, them);
+        StrengthMath.Stakes stakes = StrengthMath.stakes(yours, theirs, k);
+        int now = place(standings, world, strengths, you, them, 0);
+        return new Duel(world, you.name(), yours, them.name(), theirs, k, stakes.ifFirstWins(), stakes.ifSecondWins(), stakes.tooLittle(),
+                moved(now, place(standings, world, strengths, you, them, stakes.ifFirstWins())),
+                moved(now, place(standings, world, strengths, you, them, -stakes.ifSecondWins())));
+    }
+
+    private static String moved(int before, int after) {
+        return before == after ? "#" + after : "#" + before + " → #" + after;
+    }
+
+    /** The place of {@code you} once so much has changed hands with {@code them}. */
+    private static int place(Standings standings, String world, Map<String, Double> strengths, Standings.Side you, Standings.Side them, int change) {
+        Map<String, Double> after = new HashMap<>(strengths);
+        after.put(you.id(), strengths.getOrDefault(you.id(), you.strengthOn(world)) + change);
+        after.put(them.id(), strengths.getOrDefault(them.id(), them.strengthOn(world)) - change);
+        for (Standings.Row row : standings.rankingWith(world, after, you, them)) {
+            if (row.side().id().equals(you.id())) {
+                return row.rank();
+            }
+        }
+        return 0;
+    }
+
+    /** The two sides against each other, and a tile for either way it can end. */
+    private void drawResult(GuiGraphicsExtractor context, Duel duel, int left, int y, int width) {
+        HelperUi.framed(context, left - 3, y, width + 6, RESULT_H, 5, HelperUi.SIDEBAR, duel == null ? HelperUi.CARD_EDGE : HelperUi.CARD_EDGE_HOVER);
+        step(context, 3, left + 3, y + 5, false);
+        if (duel == null) {
+            context.text(this.font, Component.translatable("betterloka.calculator.result"), left + 3 + STEP + 5, y + 8, HelperUi.TEXT);
+            context.centeredText(this.font, fit(Component.translatable(view == View.MANUAL ? "betterloka.calculator.manual_empty"
+                    : "betterloka.calculator.result_empty").getString(), width - 12), left + width / 2, y + 32, HelperUi.FAINT);
+            return;
+        }
+        int sidesW = Math.max(110, Math.min(190, width * 36 / 100));
+        int x = left + 5;
+        int inner = sidesW - 10;
+
+        // You over them, and between them a rope that says who is stronger.
+        String place = view == View.SERIES ? Component.translatable("betterloka.calculator.next_fight").getString()
+                : duel.world() == null ? Component.translatable("betterloka.calculator.result").getString() : continentName(duel.world());
+        context.text(this.font, fit(place, inner - STEP - 5), x + STEP + 3, y + 8, HelperUi.MUTED);
+        String yours = number(duel.yours());
+        String theirs = number(duel.theirs());
+        context.text(this.font, fit(duel.you(), inner - this.font.width(yours) - 6), x, y + 23, YOU);
+        rightText(context, Component.literal(yours), x + inner, y + 23, YOU);
+        double all = Math.max(1, duel.yours() + duel.theirs());
+        int share = (int) Math.round(inner * Math.max(0.03, Math.min(0.97, duel.yours() / all)));
+        context.fill(x, y + 35, x + share, y + 39, YOU);
+        context.fill(x + share, y + 35, x + inner, y + 39, THEM);
+        context.fill(x + share - 1, y + 33, x + share + 1, y + 41, HelperUi.TEXT);
+        context.text(this.font, fit(duel.them(), inner - this.font.width(theirs) - 6), x, y + 43, THEM);
+        rightText(context, Component.literal(theirs), x + inner, y + 43, THEM);
+        if (over(left, y, sidesW, RESULT_H)) {
+            tip = Component.translatable("betterloka.calculator.k_tip", duel.k());
+        }
+
+        int tilesX = left + sidesW;
+        int tilesW = left + width - 2 - tilesX;
+        if (duel.blocked()) {
+            HelperUi.framed(context, tilesX, y + 5, tilesW, RESULT_H - 10, 4, HelperUi.mix(HelperUi.CARD, GuiTheme.LIVE, 0.12f), GuiTheme.LIVE);
+            icon(context, Items.BARRIER, tilesX + 7, y + 21, 16);
+            List<FormattedCharSequence> lines = this.font.split(Component.translatable("betterloka.calculator.blocked"), tilesW - 36);
+            int ty = y + 5 + (RESULT_H - 10 - lines.size() * LINE) / 2 + 1;
+            for (FormattedCharSequence line : lines) {
+                context.text(this.font, line, tilesX + 29, ty, GuiTheme.LIVE);
+                ty += LINE;
+            }
+            if (over(tilesX, y + 5, tilesW, RESULT_H - 10)) {
+                tip = Component.translatable("betterloka.calculator.too_little");
+            }
+            return;
+        }
+        int tile = (tilesW - 4) / 2;
+        drawTile(context, tilesX, y + 5, tile, true, gain(duel.win()), duel.yours() + duel.win(), duel, duel.winPlace());
+        drawTile(context, tilesX + tile + 4, y + 5, tilesW - tile - 4, false, loss(duel.lose()), duel.yours() - duel.lose(), duel, duel.losePlace());
+    }
+
+    private void drawTile(GuiGraphicsExtractor context, int x, int y, int width, boolean win, String change, double after, Duel duel, String place) {
+        int color = win ? GuiTheme.GOOD : GuiTheme.BAD;
+        int height = RESULT_H - 10;
+        HelperUi.framed(context, x, y, width, height, 4, HelperUi.mix(HelperUi.CARD, color, 0.14f), HelperUi.mix(HelperUi.CARD, color, 0.6f));
+        context.text(this.font, fit(Component.translatable(win ? "betterloka.calculator.if_win" : "betterloka.calculator.if_lose").getString(), width - 10),
+                x + 6, y + 5, color);
+        big(context, change, x + 6, y + 18, 2f, color);
+        // To the right of the change, what it comes to.
+        String to = number(duel.yours()) + " → " + number(after);
+        int right = x + width - 6;
+        if (this.font.width(to) + 12 + this.font.width(change) * 2 > width - 12) {
+            to = "→ " + number(after);
+        }
+        rightText(context, Component.literal(to), right, y + 18, HelperUi.TEXT);
+        if (place != null && this.font.width(place) + 8 + this.font.width(change) * 2 <= width - 12) {
+            rightText(context, Component.literal(place), right, y + 30, place.contains("→") ? color : HelperUi.MUTED);
+        }
+        if (over(x, y, width, height)) {
+            tip = place == null ? Component.translatable("betterloka.calculator.tile_tip", number(duel.yours()), number(after))
+                    : Component.translatable("betterloka.calculator.tile_tip_place", number(duel.yours()), number(after), place, continentName(duel.world()));
+        }
     }
 
     private void rightText(GuiGraphicsExtractor context, Component text, int right, int y, int color) {
         context.text(this.font, text, right - this.font.width(text), y, color);
-    }
-
-    /** The three boxes' labels, and what they come to. */
-    private void drawManual(GuiGraphicsExtractor context, int left, int width) {
-        int y = manualY();
-        GuiTheme.separator(context, left, y - LINE - 2 - GAP, width);
-        int x = left;
-        for (int i = 0; i < (balak ? 2 : BOX_LABELS.length); i++) {
-            context.text(this.font, Component.translatable(BOX_LABELS[i]), x, y - LINE - 1, GuiTheme.MUTED);
-            x += column(i);
-        }
-        int resultX = x + 4;
-        Double you = parse(manualYou);
-        Double them = parse(manualThem);
-        Double level = parse(manualLevel);
-        if (you == null || them == null) {
-            context.text(this.font, Component.translatable("betterloka.calculator.manual_hint"), resultX, y + 5, GuiTheme.MUTED);
-            return;
-        }
-        int k = balak ? StrengthMath.BALAK_K : StrengthMath.kFactor(level == null ? StrengthMath.MAX_TOWN_LEVEL : level);
-        StrengthMath.Stakes stakes = StrengthMath.stakes(you, them, k);
-        Component win = Component.translatable("betterloka.calculator.manual_win", gain(stakes.ifFirstWins()));
-        Component lose = Component.translatable("betterloka.calculator.manual_lose", loss(stakes.ifSecondWins()));
-        context.text(this.font, win, resultX, y - 1, GuiTheme.GOOD);
-        context.text(this.font, lose, resultX + this.font.width(win) + 10, y - 1, GuiTheme.BAD);
-        Component under = stakes.tooLittle() ? Component.translatable("betterloka.calculator.not_allowed")
-                : Component.translatable(balak ? "betterloka.calculator.manual_k_balak" : "betterloka.calculator.manual_k", k);
-        context.text(this.font, under, resultX, y + LINE, stakes.tooLittle() ? GuiTheme.LIVE : GuiTheme.MUTED);
     }
 
     private int wrap(GuiGraphicsExtractor context, Component text, int x, int y, int width, int color) {
@@ -1006,12 +1294,8 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
     }
 
     public static void devBalak(boolean on) {
-        if (balak != on && devInstance != null) {
-            balak = on;
-            devInstance.filledFor = null;
-            devInstance.pickedId = null;
-            devInstance.scroll.reset();
-            devInstance.rebuildWidgets();
+        if (devInstance != null) {
+            devInstance.countOn(on);
         }
     }
 
@@ -1023,8 +1307,7 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         int seenRows = 0;
         for (Standings.Row row : BetterLokaClient.standings().standings().ranking(devInstance.world(), devInstance.match.side())) {
             if (!row.side().id().equals(devInstance.match.side().id()) && seenRows++ == index) {
-                devInstance.pickedId = row.side().id();
-                devInstance.filledFor = null;
+                devInstance.pick(row.side());
             }
         }
     }
@@ -1045,6 +1328,13 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
         }
     }
 
+    /** Opens one of the four ways to choose the fight: rivals, declared, series, manual. */
+    public static void devView(String name) {
+        if (devInstance != null) {
+            devInstance.show(View.valueOf(name.toUpperCase(Locale.ROOT)));
+        }
+    }
+
     public static void devScroll(double amount) {
         if (devInstance != null) {
             devInstance.scroll.mouseScrolled(devInstance.left() + 10, devInstance.listTop() + 10, amount);
@@ -1056,7 +1346,7 @@ public class LokaCalculatorScreen extends Screen implements LokaStyled {
             return "closed";
         }
         Standings.Match match = devInstance.match;
-        return "query=" + query + " match=" + (match == null ? null : match.side().name() + " " + match.side().strength()
+        return "view=" + view + " query=" + query + " match=" + (match == null ? null : match.side().name() + " " + match.side().strength()
                 + "/" + match.side().balakStrength()) + " fights=" + (match == null ? 0 : devInstance.fightsOf(match.side()).size())
                 + " boxes=" + devInstance.manualYou + "," + devInstance.manualThem + "," + devInstance.manualLevel
                 + " simulated=" + simulated.size() + (devInstance.simResult == null ? ""

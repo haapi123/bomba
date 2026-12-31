@@ -338,8 +338,11 @@ public final class AssistantServer {
             return null;
         }
         HttpTransport transport = new HttpTransport();
-        LeaderboardCollector collector = new LeaderboardCollector(new LeaderboardStore(database),
-                LeaderboardCollector.live(new LokaApi(transport), new EldritchApi(transport)), clock, 1000);
+        LokaApi loka = new LokaApi(transport);
+        LeaderboardStore store = new LeaderboardStore(database);
+        LeaderboardCollector collector = new LeaderboardCollector(store,
+                LeaderboardCollector.live(loka, new EldritchApi(transport)), clock, 1000);
+        collector.withRanked(new RankedCollector(store, RankedCollector.live(loka), clock, 1000));
         Log.info("Leaderboards: going into " + database);
         collector.start();
         return collector;

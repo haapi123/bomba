@@ -73,7 +73,32 @@ java {
 jar {
     // The harness that plays through the screens for the README's pictures is for development only.
     exclude 'com/betterloka/DevDiagnostics*.class', 'com/betterloka/DevShots*.class'
+    // The jar for Loka: nothing over other players' heads, not even switched off, because the server's
+    // rules count what a mod can do rather than what it is doing. See nametagsJar.
+    exclude 'com/betterloka/nametags/**', 'betterloka-nametags.mixins.json', 'assets/betterloka_nametags/**'
+    filesMatching('fabric.mod.json') {
+        filter { line -> withoutNametags(line) }
+    }
     from("LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
     }
 }
+
+// Drops the name tags' two mentions from fabric.mod.json: their entrypoint and their mixin file.
+def withoutNametags(String line) {
+    if (line.contains('nametags')) {
+        return null
+    }
+    return line.contains('"betterloka.mixins.json",') ? line.replace(',', '') : line
+}
+
+// The other jar: the same mod with the K/D, the Elo and the ping over players' heads.
+tasks.register('nametagsJar', Jar) {
+    archiveClassifier = 'nametags'
+    from sourceSets.main.output
+    exclude 'com/betterloka/DevDiagnostics*.class', 'com/betterloka/DevShots*.class'
+    from("LICENSE") {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+assemble.dependsOn nametagsJar

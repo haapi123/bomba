@@ -70,8 +70,10 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     private static final int SEARCH_BUTTON_WIDTH = 60;
     private static final int SEARCH_HEIGHT = 20;
     private static final int TAB_HEIGHT = 16;
-    /** The gap under everything. */
+    /** The gap under everything, and a row of {@link FinderExtras} with the gap above it. */
     private static final int FOOTER = 4;
+    private static final int EXTRAS_ROW = 18;
+    private final List<FinderExtras> extras = FinderExtras.all();
 
     private static final int STAND_WIDTH = 132;
     private static final int TAG_HEIGHT = 38;
@@ -163,7 +165,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
     }
 
     private int bottom() {
-        return window.bottom() - FOOTER;
+        return window.bottom() - FOOTER - extras.size() * (EXTRAS_ROW + 4);
     }
 
     private int detailsX() {
@@ -211,6 +213,13 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
             tabButtons.add(addRenderableWidget(Button.builder(tabLabel(target), button -> selectTab(target))
                     .bounds(tabX, top, thisWidth, TAB_HEIGHT).build()));
             tabX += share + 4;
+        }
+
+        int extrasY = window.bottom() - EXTRAS_ROW;
+        for (FinderExtras row : extras) {
+            int labelWidth = this.font.width(row.label()) + 6;
+            row.build(left + labelWidth, extrasY, width - labelWidth, EXTRAS_ROW, this::addRenderableWidget);
+            extrasY -= EXTRAS_ROW + 4;
         }
 
         if (wideModel == null) {
@@ -271,16 +280,37 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         arenaLoading = true;
         arenaHistoryLoading = true;
         ArenaService arena = BetterLokaClient.arenaStats();
-        arena.current(shown.name(), shown.uuid()).whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
-            arenaLoading = false;
-            arenaCurrent = throwable != null ? List.of() : standings;
-        }));
+        arena.current(shown.name(), shown.uuid()).exceptionally(closed -> List.of())
+                .thenCompose(standings -> standings.isEmpty()
+                        ? BetterLokaClient.duelists().load(shown.name(), shown.uuid()).thenApply(PlayerFinderScreen::fromOwnRecord)
+                        : java.util.concurrent.CompletableFuture.completedFuture(standings))
+                .whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
+                    arenaLoading = false;
+                    arenaCurrent = throwable != null ? List.of() : standings;
+                }));
         arena.best(shown.name(), shown.uuid()).whenComplete((standings, throwable) -> applyOnClientThread(generation, () -> {
             arenaHistoryLoading = false;
             if (throwable == null) {
                 arenaBest = standings;
             }
         }));
+    }
+
+    /**
+     * The season from the player's own record on Loka, for when its ladder pages answer only a browser:
+     * the rank, the wins and the losses, but not the place, which is 0.
+     */
+    static List<ArenaService.Standing> fromOwnRecord(com.betterloka.duel.Duelists.Duelist me) {
+        List<ArenaService.Standing> standings = new ArrayList<>();
+        if (me.profile() != null) {
+            me.profile().ranked().forEach((ladder, ranked) -> {
+                if (ranked.games() > 0) {
+                    standings.add(new ArenaService.Standing(ladder, new ArenaEntry(me.name(), me.uuid(), ranked.wins(), ranked.losses(),
+                            ranked.rank(), ranked.streak(), ranked.wins() - ranked.losses(), 0), null));
+                }
+            });
+        }
+        return standings;
     }
 
     private void search() {
@@ -427,6 +457,11 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
         lastMouseX = mouseX;
         lastMouseY = mouseY;
         hoveredTrait = null;
+        int extrasY = window.bottom() - EXTRAS_ROW;
+        for (FinderExtras row : extras) {
+            context.text(this.font, row.label(), window.left(), extrasY + 5, GuiTheme.MUTED);
+            extrasY -= EXTRAS_ROW + 4;
+        }
 
         long now = System.currentTimeMillis();
         float seconds = lastFrame == 0 ? 0 : Math.min(0.25f, (now - lastFrame) / 1000f);
@@ -1087,7 +1122,7 @@ public class PlayerFinderScreen extends Screen implements LokaStyled {
                 context.text(this.font,
                         Component.translatable(standing.ladder().translationKey()).copy().withStyle(ChatFormatting.BOLD),
                         textX, textY, GuiTheme.ACCENT);
-                String position = "#" + current.position();
+                String position = current.position() > 0 ? "#" + current.position() : "";
                 context.text(this.font, position, textX + inner - this.font.width(position), textY, GuiTheme.LIVE);
 
                 twoColumns(context, textX, textY + LINE, inner,

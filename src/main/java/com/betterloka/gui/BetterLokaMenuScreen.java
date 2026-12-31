@@ -44,7 +44,7 @@ public class BetterLokaMenuScreen extends Screen implements LokaStyled {
             new Module("betterloka.module.loka_market", "loka_market", Items.EMERALD, 0xFF5FD37A, LokaMarketScreen::new),
             new Module("betterloka.module.town_logger", "town_logger", Items.BELL, 0xFFE06C75, TownLoggerScreen::new),
             new Module("betterloka.module.loka_grinder", "loka_grinder", Items.CLOCK, 0xFFFFB454, LokaGrinderScreen::new),
-            new Module("betterloka.module.loka_map", "loka_map", Items.FILLED_MAP, 0xFF6FB6FF, LokaMapScreen::new),
+            new Module("betterloka.module.loka_map", "loka_map", Items.FILLED_MAP, 0xFF6FB6FF, LokaMapScreen::reopen),
             new Module("betterloka.module.loka_helper", "loka_helper", Items.COMPASS, 0, LokaHelperScreen::new),
             new Module("betterloka.module.loka_calculator", "loka_calculator", Items.COMPARATOR, 0xFFB9A0FF, CalculatorTabs::open),
             new Module("betterloka.module.assistant", "assistant", Items.ENCHANTED_BOOK, 0xFFE58CFF, AssistantScreen::new));

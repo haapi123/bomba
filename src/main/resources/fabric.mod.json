@@ -18,10 +18,14 @@
   "entrypoints": {
     "client": [
       "com.betterloka.BetterLokaClient"
+    ],
+    "betterloka:finder_extras": [
+      "com.betterloka.nametags.NameTags"
     ]
   },
   "mixins": [
-    "betterloka.mixins.json"
+    "betterloka.mixins.json",
+    "betterloka-nametags.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.20.0",

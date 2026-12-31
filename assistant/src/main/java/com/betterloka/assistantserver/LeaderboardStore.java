@@ -22,7 +22,8 @@ import java.util.Set;
  *   <li>{@code loka_charges}: charges taken, and the fights they were in, per player and month;</li>
  *   <li>{@code loka_players}: the names that go with the ids;</li>
  *   <li>{@code loka_counted}: every battle already added up, so none is ever added twice;</li>
- *   <li>{@code loka_progress}: how far the reading has got, so a restart carries on.</li>
+ *   <li>{@code loka_progress}: how far the reading has got, so a restart carries on;</li>
+ *   <li>{@code loka_ranked}: every known player's rank, wins and losses on the potion ladder.</li>
  * </ul>
  *
  * <p>A battle is marked counted in the same transaction that adds it up: a server stopped half-way
@@ -85,6 +86,14 @@ final class LeaderboardStore {
               name VARCHAR(32) NOT NULL,
               amount BIGINT NOT NULL,
               PRIMARY KEY (name)
+            )""", """
+            CREATE TABLE IF NOT EXISTS loka_ranked (
+              player CHAR(36) NOT NULL,
+              ladder_rank VARCHAR(24) NULL,
+              wins INT NOT NULL,
+              losses INT NOT NULL,
+              checked_at BIGINT NOT NULL,
+              PRIMARY KEY (player)
             )"""};
 
     private final DuelStore.Connections connections;
@@ -316,6 +325,45 @@ final class LeaderboardStore {
             put.setString(2, name);
             put.setLong(3, now);
             put.executeUpdate();
+        }
+    }
+
+    // ---- the ranked ladder ----
+
+    /** Everybody who has fought since a month, with their ladder record as last read. */
+    List<RankedCollector.Known> rankedPlayers(String sinceMonth) throws SQLException {
+        String sql = "SELECT f.player, n.name, f.last_month, r.ladder_rank, r.wins, r.losses, r.checked_at"
+                + " FROM (SELECT player, MAX(month_key) AS last_month FROM loka_kills WHERE month_key >= ? GROUP BY player) f"
+                + " LEFT JOIN loka_players n ON n.player = f.player LEFT JOIN loka_ranked r ON r.player = f.player";
+        List<RankedCollector.Known> out = new ArrayList<>();
+        try (Connection connection = connections.open(); PreparedStatement query = connection.prepareStatement(sql)) {
+            query.setString(1, sinceMonth);
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    out.add(new RankedCollector.Known(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
+                            rows.getInt(5), rows.getInt(6), rows.getLong(7)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Keeps a player's ladder record, and their name with it; {@code null} for one Loka does not know. */
+    void ranked(String player, RankedCollector.Record record, long now) throws SQLException {
+        try (Connection connection = connections.open(); PreparedStatement put = connection.prepareStatement(
+                "INSERT INTO loka_ranked (player, ladder_rank, wins, losses, checked_at) VALUES (?, ?, ?, ?, ?)"
+                        + " ON DUPLICATE KEY UPDATE ladder_rank = VALUES(ladder_rank), wins = VALUES(wins),"
+                        + " losses = VALUES(losses), checked_at = VALUES(checked_at)")) {
+            String rank = record == null || record.rank() == null || record.rank().length() > 24 ? null : record.rank();
+            put.setString(1, player);
+            put.setString(2, rank);
+            put.setInt(3, record == null ? 0 : record.wins());
+            put.setInt(4, record == null ? 0 : record.losses());
+            put.setLong(5, now);
+            put.executeUpdate();
+        }
+        if (record != null && record.name() != null && !record.name().isBlank() && record.name().length() <= 32) {
+            name(player, record.name(), now);
         }
     }
 

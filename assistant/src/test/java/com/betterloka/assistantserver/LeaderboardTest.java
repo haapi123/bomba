@@ -146,7 +146,7 @@ class LeaderboardTest {
         String real = System.getenv("BETTERLOKA_TEST_JDBC");
         if (real != null && !real.isBlank()) {
             try (Connection connection = DriverManager.getConnection(real); Statement statement = connection.createStatement()) {
-                statement.execute("DROP TABLE IF EXISTS loka_kills, loka_charges, loka_players, loka_counted, loka_progress");
+                statement.execute("DROP TABLE IF EXISTS loka_kills, loka_charges, loka_players, loka_counted, loka_progress, loka_ranked");
             }
             return () -> DriverManager.getConnection(real);
         }

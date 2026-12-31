@@ -1,6 +1,7 @@
 package com.betterloka.stats;
 
 import com.betterloka.BetterLoka;
+import com.betterloka.api.model.ArenaRank;
 import com.betterloka.api.model.Json;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -27,6 +28,8 @@ public final class ServerBoards {
     static final String CHARGES = "charges";
     static final String RIVI = "rivi";
     static final String RIVI_MONTH = "riviMonth";
+    /** The potion ladder, as the server put it together from Loka's public player records. */
+    static final String RANKED = "ranked";
 
     private static final long REFRESH_MILLIS = 60_000L;
     /** While the server is still counting, or did not answer. */
@@ -36,8 +39,8 @@ public final class ServerBoards {
     /** The server looks every few minutes; numbers older than this mean it has lost its source. */
     private static final long STALE_SECONDS = 3 * 60 * 60L;
 
-    /** A line: {@code name} may be {@code null}. */
-    record Line(UUID uuid, String name, int value, int fights, int deaths) {
+    /** A line: {@code name} may be {@code null}; {@code rank} is only on the ladder, whose fights are wins and deaths losses. */
+    record Line(UUID uuid, String name, int value, int fights, int deaths, ArenaRank rank) {
     }
 
     /** One board: how much of what it rests on has been read, and how old it was when it was sent. */
@@ -120,7 +123,7 @@ public final class ServerBoards {
             return null;
         }
         // The month can turn over on either side of the answer.
-        return RIVI.equals(name) || month.equals(BattleIndex.monthKey(today.get())) ? served : null;
+        return RIVI.equals(name) || RANKED.equals(name) || month.equals(BattleIndex.monthKey(today.get())) ? served : null;
     }
 
     /** @return whether every board was there and whole */
@@ -131,10 +134,11 @@ public final class ServerBoards {
         }
         boolean whole = true;
         Map<String, Served> read = new HashMap<>();
-        for (String name : List.of(KILLS, CHARGES, RIVI, RIVI_MONTH)) {
+        for (String name : List.of(KILLS, CHARGES, RIVI, RIVI_MONTH, RANKED)) {
             JsonObject board = Json.object(all, name);
             if (board == null) {
-                whole = false;
+                // A server from before 0.70 has no ladder, and will not have one a moment later either.
+                whole &= RANKED.equals(name);
                 continue;
             }
             List<Line> lines = new ArrayList<>();
@@ -146,7 +150,8 @@ public final class ServerBoards {
                     if (uuid != null && lines.size() < Leaderboards.SIZE) {
                         String player = Json.string(row, "name");
                         lines.add(new Line(uuid, player != null && player.matches("\\w{1,16}") ? player : null,
-                                Json.integer(row, "value", 0), Json.integer(row, "fights", 0), Json.integer(row, "deaths", 0)));
+                                Json.integer(row, "value", 0), Json.integer(row, "fights", 0), Json.integer(row, "deaths", 0),
+                                ArenaRank.parse(Json.string(row, "rank"))));
                     }
                 }
             }

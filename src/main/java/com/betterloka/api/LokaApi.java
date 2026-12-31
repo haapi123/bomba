@@ -82,7 +82,12 @@ public final class LokaApi {
     }
 
     public LokaPlayer findPlayerByUuid(UUID uuid) throws ApiException {
-        return LokaPlayer.fromJson(getObject(BASE_URL + "/players/search/findByUuid?uuid=" + uuid));
+        return findPlayerByUuid(uuid, false);
+    }
+
+    /** @param background true for reading one player after another: it then stays off what Loka has left for clicks */
+    public LokaPlayer findPlayerByUuid(UUID uuid, boolean background) throws ApiException {
+        return LokaPlayer.fromJson(getObject(BASE_URL + "/players/search/findByUuid?uuid=" + uuid, background));
     }
 
     /**
@@ -105,6 +110,19 @@ public final class LokaApi {
             return null;
         }
         return findTownOrNull(BASE_URL + "/towns/search/findById?id=" + encode(townId));
+    }
+
+    /** A town by id whether or not Loka has deleted it; the searches know only the living ones. */
+    public LokaTown fetchTown(String townId, boolean background) throws ApiException {
+        try {
+            JsonObject json = getObject(BASE_URL + "/towns/" + encode(townId), background);
+            return json.has("name") ? LokaTown.fromJson(json) : null;
+        } catch (ApiException e) {
+            if (e.notFound()) {
+                return null;
+            }
+            throw e;
+        }
     }
 
     public LokaTown findTownByName(String townName) throws ApiException {
@@ -131,7 +149,11 @@ public final class LokaApi {
     }
 
     public TownPage fetchTownPage(int page) throws ApiException {
-        JsonObject json = getObject(BASE_URL + "/towns?size=" + PAGE_SIZE + "&page=" + page);
+        return fetchTownPage(page, false);
+    }
+
+    private TownPage fetchTownPage(int page, boolean background) throws ApiException {
+        JsonObject json = getObject(BASE_URL + "/towns?size=" + PAGE_SIZE + "&page=" + page, background);
         List<LokaTown> towns = new ArrayList<>();
         for (JsonElement element : embeddedArray(json, "towns")) {
             if (element.isJsonObject()) {
@@ -276,8 +298,13 @@ public final class LokaApi {
 
     /** Every territory on one continent, in a single request. */
     public List<Territory> fetchTerritories(String world) throws ApiException {
+        return fetchTerritories(world, true);
+    }
+
+    /** @param background false when a player is waiting on it, so it does not stand behind other sweeps */
+    public List<Territory> fetchTerritories(String world, boolean background) throws ApiException {
         List<Territory> territories = new ArrayList<>();
-        JsonObject json = getObject(BASE_URL + "/territories/search/findByWorld?world=" + encode(world), true);
+        JsonObject json = getObject(BASE_URL + "/territories/search/findByWorld?world=" + encode(world), background);
         for (JsonElement element : embeddedArray(json, "territories")) {
             if (element.isJsonObject()) {
                 territories.add(Territory.fromJson(element.getAsJsonObject()));
@@ -304,12 +331,12 @@ public final class LokaApi {
     }
 
     /** Every town alive right now, id to town. Four pages, so cheap enough to diff each poll. */
-    public Map<String, LokaTown> fetchLivingTowns() throws ApiException {
+    public Map<String, LokaTown> fetchLivingTowns(boolean background) throws ApiException {
         Map<String, LokaTown> living = new java.util.LinkedHashMap<>();
-        TownPage first = fetchTownPage(0);
+        TownPage first = fetchTownPage(0, background);
         collectLiving(first, living);
         for (int page = 1; page < first.totalPages(); page++) {
-            collectLiving(fetchTownPage(page), living);
+            collectLiving(fetchTownPage(page, background), living);
         }
         return living;
     }
@@ -330,7 +357,12 @@ public final class LokaApi {
      * eight hundred a territory sweep costs, which is what makes watching every half minute sensible.
      */
     public int countDeletedTowns() throws ApiException {
-        JsonObject json = getObject(BASE_URL + "/towns/search/findDeleted?size=1&page=0", true);
+        return countDeletedTowns(true);
+    }
+
+    /** @param background false when a player is waiting on it */
+    public int countDeletedTowns(boolean background) throws ApiException {
+        JsonObject json = getObject(BASE_URL + "/towns/search/findDeleted?size=1&page=0", background);
         return Json.integer(Json.object(json, "page"), "totalElements", -1);
     }
 

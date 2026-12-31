@@ -75,6 +75,10 @@ public class BetterLokaClient implements ClientModInitializer {
     private static KeyMapping glowstoneTimerKey;
     private static KeyMapping coordsPositionKey;
     private static KeyMapping slotLockKey;
+    private static KeyMapping lokaMapKey;
+    private static KeyMapping minimapKey;
+    private static KeyMapping minimapInKey;
+    private static KeyMapping minimapOutKey;
     private static HttpTransport transport;
     private static LokaApi loka;
     private static EldritchApi eldritch;
@@ -135,7 +139,7 @@ public class BetterLokaClient implements ClientModInitializer {
         // than at startup — it is 77 MB the first time — and kept once built.
         battleIndex = new BattleIndex(loka, configDir().resolve("battle-index.json"));
         leaderboards = new com.betterloka.stats.Leaderboards(
-                new com.betterloka.stats.ServerBoards(() -> assistant().leaderboards()), arenaStats, battleIndex,
+                new com.betterloka.stats.ServerBoards(() -> assistant().leaderboards()), battleIndex,
                 new com.betterloka.stats.MonthCharges(eldritch, configDir().resolve("month-charges.json")), elo, loka,
                 transport.backgroundExecutor(), transport.bulkExecutor());
         // What the Player Finder's "Nemesis of" and "Previously known as" kept, before both went.
@@ -144,12 +148,12 @@ public class BetterLokaClient implements ClientModInitializer {
         // The server's AI first (its cheapest model, the key on the server), Google whenever it cannot.
         translations = new TranslationService(transport, () -> assistant()::translate, () -> config.translatorAi());
         chatLog = new ChatLog(translations, config);
-        townLogger = new TownLogger(loka, towns, config,
+        townLogger = new TownLogger(loka,
                 new TownLogStore(configDir().resolve("town-log.json")));
         townLogger.start();
         map = new MapService(configDir().resolve("waypoints.json"));
-        // The market and the ranked ladders are fetched ahead of time while the player is online, so
-        // neither screen opens on a wait: the last whole market comes back off disk at once, and a
+        // The market is fetched ahead of time while the player is online, so its screen does not open
+        // on a wait: the last whole market comes back off disk at once, and a
         // fresh one replaces it every few minutes in the background lane.
         market.useCache(configDir().resolve("market-cache.json"));
         java.util.concurrent.ScheduledExecutorService warmup =
@@ -258,6 +262,18 @@ public class BetterLokaClient implements ClientModInitializer {
         // K is free in vanilla. In the world it locks the slot in the hand; in a window, the one under the pointer.
         slotLockKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.betterloka.slot_lock", InputConstants.KEY_K, KEY_CATEGORY));
+        // M opens Loka Map just as it was closed, and closes it again. N, + and - are the minimap's. All four
+        // are free in vanilla.
+        lokaMapKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.betterloka.loka_map", InputConstants.KEY_M, KEY_CATEGORY));
+        minimapKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.betterloka.minimap", InputConstants.KEY_N, KEY_CATEGORY));
+        minimapInKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.betterloka.minimap_in", InputConstants.KEY_EQUALS, KEY_CATEGORY));
+        minimapOutKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.betterloka.minimap_out", InputConstants.KEY_MINUS, KEY_CATEGORY));
+        com.betterloka.gui.MinimapHud minimap = new com.betterloka.gui.MinimapHud(config);
+        minimap.register();
         com.betterloka.slotlock.SlotLock slotLock = new com.betterloka.slotlock.SlotLock(config);
         slotLock.register();
         new com.betterloka.helper.CoordsHud(config).register();
@@ -272,6 +288,12 @@ public class BetterLokaClient implements ClientModInitializer {
                     client.gui.setScreen(new BetterLokaMenuScreen(null));
                 }
             }
+            while (lokaMapKey.consumeClick()) {
+                if (client.gui.screen() == null) {
+                    client.gui.setScreen(com.betterloka.gui.LokaMapScreen.reopen(null));
+                }
+            }
+            minimap.keys(client, minimapKey, minimapInKey, minimapOutKey);
             while (shulkerTimerKey.consumeClick()) {
                 toggleTimer(grindTimers.shulker(), "betterloka.grind.tab.shulker");
             }
@@ -295,7 +317,7 @@ public class BetterLokaClient implements ClientModInitializer {
         if (DEV && "1".equals(System.getenv("BETTERLOKA_SHOTS"))) {
             DevShots.register();
         }
-        if (DEV && java.util.Set.of("1", "map", "waypoints", "shrines", "translator", "market", "fights", "helper", "finder", "v41", "v42", "v43", "v46", "v48", "logo", "duel", "zoomspam", "video", "locks", "sound", "boards", "theme").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
+        if (DEV && java.util.Set.of("1", "map", "waypoints", "shrines", "translator", "market", "fights", "helper", "finder", "v41", "v42", "v43", "v46", "v48", "logo", "duel", "zoomspam", "video", "locks", "sound", "boards", "theme", "calc", "minimap", "towns", "tags").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
             DevDiagnostics.register();
         }
 
@@ -324,8 +346,13 @@ public class BetterLokaClient implements ClientModInitializer {
         }
     }
 
-    private static Path configDir() {
+    public static Path configDir() {
         return FabricLoader.getInstance().getConfigDir().resolve(BetterLoka.MOD_ID);
+    }
+
+    /** The one door to the network, for what is built outside this class. */
+    public static HttpTransport transport() {
+        return transport;
     }
 
     /** Conquest Elo, from loka-elo.pages.dev. */
@@ -383,6 +410,24 @@ public class BetterLokaClient implements ClientModInitializer {
     /** The key that locks a slot; {@code null} before the game has started. */
     public static KeyMapping slotLockKey() {
         return slotLockKey;
+    }
+
+    /** The key that opens Loka Map where it was closed. */
+    public static KeyMapping lokaMapKey() {
+        return lokaMapKey;
+    }
+
+    /** The minimap's keys: show or hide it, closer, further. */
+    public static KeyMapping minimapKey() {
+        return minimapKey;
+    }
+
+    public static KeyMapping minimapInKey() {
+        return minimapInKey;
+    }
+
+    public static KeyMapping minimapOutKey() {
+        return minimapOutKey;
     }
 
     public static ArenaService arenaStats() {
@@ -511,7 +556,6 @@ public class BetterLokaClient implements ClientModInitializer {
             if (net.minecraft.client.Minecraft.getInstance().getConnection() == null) {
                 return;
             }
-            arenaStats.prewarm();
             market.sweep(MARKET_PREFETCH_MILLIS);
             if (!DEV) {
                 elo.refreshIfDue();

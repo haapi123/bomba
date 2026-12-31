@@ -464,7 +464,8 @@ public class LeaderboardScreen extends Screen implements LokaStyled {
             case LOADING, PARTIAL -> Component.translatable("betterloka.leaderboard.loading");
             case READY -> Component.translatable("betterloka.leaderboard.nobody");
             case FAILED -> Component.translatable("betterloka.leaderboard.failed");
-            case NOT_PERMITTED -> Component.translatable("betterloka.leaderboard.elo.not_permitted");
+            case NOT_PERMITTED -> Component.translatable(kind == Kind.RANKED ? "betterloka.leaderboard.ranked.not_permitted"
+                    : "betterloka.leaderboard.elo.not_permitted");
         };
         List<FormattedCharSequence> lines = this.font.split(text, Math.min(w - 30, 330));
         int blockH = 22 + lines.size() * 11 + 26;
@@ -491,22 +492,18 @@ public class LeaderboardScreen extends Screen implements LokaStyled {
             case FAILED -> {
                 Kind failed = kind;
                 Component retry = Component.translatable("betterloka.leaderboard.retry");
-                Component page = Component.translatable("betterloka.leaderboard.open_page");
                 int rw = this.font.width(retry) + 18;
-                int pw = kind == Kind.RANKED ? this.font.width(page) + 18 : 0;
-                int bx = cx - (rw + (pw > 0 ? pw + 6 : 0)) / 2;
+                int bx = cx - rw / 2;
                 button(context, bx, ty, rw, retry, () -> {
                     boards().retry(failed);
                     board = null;
                 });
-                if (pw > 0) {
-                    button(context, bx + rw + 6, ty, pw, page, () -> open(ARENA_PAGE));
-                }
             }
             case NOT_PERMITTED -> {
+                String site = kind == Kind.RANKED ? ARENA_PAGE : Leaderboards.ELO_PAGE;
                 Component page = Component.translatable("betterloka.leaderboard.open_page");
                 int pw = this.font.width(page) + 18;
-                button(context, cx - pw / 2, ty, pw, page, () -> open(Leaderboards.ELO_PAGE));
+                button(context, cx - pw / 2, ty, pw, page, () -> open(site));
             }
             case READY -> {
             }

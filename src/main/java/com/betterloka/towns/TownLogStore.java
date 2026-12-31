@@ -66,8 +66,19 @@ public final class TownLogStore {
         long lastCountedDay;
     }
 
-    /** Only the name is worth keeping: it is the one thing a deleted town cannot be asked for. */
-    private record DeadTown(String id, String name, String world) {
+    /**
+     * What a deleted town can no longer be asked for: its name, and the territory it stood on.
+     *
+     * @param num {@code null} in a log written before 0.70, which did not keep it
+     */
+    private record DeadTown(String id, String name, String world, String num) {
+        static DeadTown of(LokaTown town) {
+            return new DeadTown(town.id(), town.name(), town.world(), town.territoryNum());
+        }
+
+        LokaTown town() {
+            return LokaTown.deleted(id, name, world, num);
+        }
     }
 
     private final Path file;
@@ -88,6 +99,11 @@ public final class TownLogStore {
                 saved = loaded;
                 if (saved.events == null) {
                     saved.events = new ArrayList<>();
+                }
+                // Territories changing hands, which 0.70 stopped writing down, come back with no kind.
+                saved.events.removeIf(event -> event == null || event.kind() == null);
+                if (saved.livingTowns == null) {
+                    saved.livingTowns = new LinkedHashMap<>();
                 }
                 if (saved.territories == null) {
                     saved.territories = new LinkedHashMap<>();
@@ -172,13 +188,12 @@ public final class TownLogStore {
      * Folds one sweep in.
      *
      * <p>A fallen town is a standing fact about a territory rather than a moment, so the same one
-     * comes back on every sweep until Loka clears the claim; those are recorded once. Handovers are
-     * genuine changes and are always appended — the same territory really can change hands twice.
+     * comes back on every sweep until Loka clears the claim, and is recorded once.
      */
     public synchronized void record(Map<String, Territory> territories, List<TownLogEvent> events,
                                     Map<String, LokaTown> deletedTowns, long deletedTownsLoadedAt) {
         for (TownLogEvent event : events) {
-            if (event.kind().isTownGone() && !saved.reported.add(event.identity())) {
+            if (!saved.reported.add(event.identity())) {
                 continue;
             }
             saved.events.add(event);
@@ -191,7 +206,7 @@ public final class TownLogStore {
         if (deletedTowns != null && !deletedTowns.isEmpty()) {
             Map<String, DeadTown> dead = new LinkedHashMap<>();
             for (LokaTown town : deletedTowns.values()) {
-                dead.put(town.id(), new DeadTown(town.id(), town.name(), town.world()));
+                dead.put(town.id(), DeadTown.of(town));
             }
             saved.deletedTowns = dead;
             saved.deletedTownsLoadedAt = deletedTownsLoadedAt;
@@ -216,7 +231,7 @@ public final class TownLogStore {
     public synchronized Map<String, LokaTown> livingTowns() {
         Map<String, LokaTown> towns = new LinkedHashMap<>();
         for (DeadTown town : saved.livingTowns.values()) {
-            towns.put(town.id(), LokaTown.deleted(town.id(), town.name(), town.world()));
+            towns.put(town.id(), town.town());
         }
         return Map.copyOf(towns);
     }
@@ -228,7 +243,7 @@ public final class TownLogStore {
         }
         Map<String, DeadTown> roster = new LinkedHashMap<>();
         for (LokaTown town : living.values()) {
-            roster.put(town.id(), new DeadTown(town.id(), town.name(), town.world()));
+            roster.put(town.id(), DeadTown.of(town));
         }
         saved.livingTowns = roster;
         save();
@@ -238,19 +253,14 @@ public final class TownLogStore {
     public synchronized Map<String, LokaTown> deletedTowns() {
         Map<String, LokaTown> towns = new LinkedHashMap<>();
         for (DeadTown dead : saved.deletedTowns.values()) {
-            towns.put(dead.id(), LokaTown.deleted(dead.id(), dead.name(), dead.world()));
+            towns.put(dead.id(), dead.town());
         }
         return Map.copyOf(towns);
     }
 
+    /** When the deleted towns were last read; 0 if that was before the ground they stood on was kept. */
     public synchronized long deletedTownsLoadedAt() {
-        return saved.deletedTownsLoadedAt;
-    }
-
-    public synchronized void clearEvents() {
-        saved.events.clear();
-        saved.reported.clear();
-        save();
+        return saved.deletedTowns.values().stream().allMatch(town -> town.num() == null) ? 0 : saved.deletedTownsLoadedAt;
     }
 
     /** Writes through a temporary file so an interrupted save cannot truncate the log. */

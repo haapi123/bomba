@@ -48,6 +48,11 @@ public final class CoordsHud {
         float scale = scale(config.coordsHudScale());
         int[] box = place(config.coordsHudX(), config.coordsHudY(), context.guiWidth(), context.guiHeight(),
                 width(client.font, lines, scale), height(lines, scale));
+        // The minimap has the top left corner; a box left there moves under it rather than being covered.
+        int[] minimap = com.betterloka.gui.MinimapHud.bounds();
+        if (minimap != null && box[0] < minimap[0] + minimap[2] && box[1] < minimap[1] + minimap[3]) {
+            box[1] = minimap[1] + minimap[3] + 3;
+        }
         draw(context, client.font, lines, box[0], box[1], scale);
     }
 

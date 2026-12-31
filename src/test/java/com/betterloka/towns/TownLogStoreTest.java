@@ -30,8 +30,8 @@ class TownLogStoreTest {
 
         Territory held = territory("north", "74", "icetaiga", "dead-town");
         store.record(Map.of(held.key(), held),
-                List.of(TownLogEvent.of(TownLogEvent.Kind.TOWN_FELL, held, "dead-town", "Brickstone", null)),
-                Map.of("dead-town", LokaTown.deleted("dead-town", "Brickstone", "north")),
+                List.of(TownLogEvent.of(held, "dead-town", "Brickstone")),
+                Map.of("dead-town", LokaTown.deleted("dead-town", "Brickstone", "north", "74")),
                 1_700_000_000_000L);
 
         TownLogStore reopened = new TownLogStore(file);
@@ -43,12 +43,14 @@ class TownLogStoreTest {
         assertEquals("Brickstone", event.townName());
         assertEquals("Kalros", event.continent());
         assertEquals("74", event.num());
-        assertEquals("2571, 114, 3196", event.coordinates());
+        assertEquals(2571, event.x());
+        assertEquals(3196, event.z());
 
         Territory restored = reopened.territories().get("north/74");
         assertEquals("dead-town", restored.townId(), "the baseline has to survive, or every restart re-diffs");
         assertEquals("Brickstone", reopened.deletedTowns().get("dead-town").name());
         assertTrue(reopened.deletedTowns().get("dead-town").deleted());
+        assertEquals("74", reopened.deletedTowns().get("dead-town").territoryNum(), "the ground it stood on");
         assertEquals(1_700_000_000_000L, reopened.deletedTownsLoadedAt());
     }
 
@@ -57,7 +59,7 @@ class TownLogStoreTest {
         TownLogStore store = new TownLogStore(dir.resolve("town-log.json"));
         Territory held = territory("west", "191", "forest", "dead-town");
         Map<String, Territory> snapshot = Map.of(held.key(), held);
-        TownLogEvent fell = TownLogEvent.of(TownLogEvent.Kind.TOWN_FELL, held, "dead-town", "Nebula", null);
+        TownLogEvent fell = TownLogEvent.of(held, "dead-town", "Nebula");
 
         store.record(snapshot, List.of(fell), Map.of(), 0);
         store.record(snapshot, List.of(fell), Map.of(), 0);
@@ -67,17 +69,24 @@ class TownLogStoreTest {
                 "a dangling claim is a standing fact, so it must not pile up one entry per sweep");
     }
 
+    /** Before 0.70 the log also kept territories changing hands, and not the ground a dead town stood on. */
     @Test
-    void keepsRecordingHandoversEvenWhenTheyRepeat(@TempDir Path dir) {
-        TownLogStore store = new TownLogStore(dir.resolve("town-log.json"));
-        Territory held = territory("south", "16", "jungle", "town-b");
-        TownLogEvent captured =
-                TownLogEvent.of(TownLogEvent.Kind.CAPTURED, held, "town-a", "Costello", "New Dyshim");
+    void readsALogFromBefore070(@TempDir Path dir) throws java.io.IOException {
+        Path file = dir.resolve("town-log.json");
+        java.nio.file.Files.writeString(file, """
+                {"events": [
+                   {"at": 5, "kind": "CAPTURED", "townId": "a", "townName": "Costello", "world": "south", "num": "16", "otherTown": "New Dyshim"},
+                   {"at": 7, "kind": "TOWN_FELL", "townId": "ap", "townName": "Aperture", "world": "south", "x": 0, "y": 0, "z": 0}],
+                 "deletedTowns": {"ap": {"id": "ap", "name": "Aperture", "world": "south"}},
+                 "deletedTownsLoadedAt": 99,
+                 "reported": ["TOWN_FELL|south/null|ap|null"]}""");
+        TownLogStore store = new TownLogStore(file);
+        store.load();
 
-        store.record(Map.of(held.key(), held), List.of(captured), Map.of(), 0);
-        store.record(Map.of(held.key(), held), List.of(captured), Map.of(), 0);
-
-        assertEquals(2, store.events().size(), "the same territory really can change hands twice");
+        assertEquals(List.of("Aperture"), store.events().stream().map(TownLogEvent::townName).toList());
+        assertEquals(0, store.deletedTownsLoadedAt(), "read again, now that the ground is kept");
+        store.record(Map.of(), List.of(TownLogEvent.townDeleted("ap", "Aperture", "south")), Map.of(), 0);
+        assertEquals(1, store.events().size(), "and not reported a second time");
     }
 
     @Test

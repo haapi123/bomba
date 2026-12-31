@@ -129,6 +129,8 @@ final class LeaderboardCollector {
     private volatile int chargesRead;
     private volatile int chargesTotal;
     private volatile int battlesCounted;
+    /** The ladder has its own reader; its board goes out with the others. */
+    private volatile RankedCollector ranked;
 
     LeaderboardCollector(LeaderboardStore store, Source source, Clock clock, long paceMillis) {
         this.store = store;
@@ -137,13 +139,23 @@ final class LeaderboardCollector {
         this.paceMillis = paceMillis;
     }
 
+    void withRanked(RankedCollector ranked) {
+        this.ranked = ranked;
+    }
+
     void start() {
+        if (ranked != null) {
+            ranked.start();
+        }
         thread = new Thread(this::run, "leaderboards");
         thread.setDaemon(true);
         thread.start();
     }
 
     void stop() {
+        if (ranked != null) {
+            ranked.stop();
+        }
         if (thread != null) {
             thread.interrupt();
         }
@@ -547,12 +559,18 @@ final class LeaderboardCollector {
             long at = "charges".equals(name) ? chargesAt : battlesAt;
             all.getAsJsonObject(name).addProperty("age", at == 0 ? -1 : Math.max(0, (clock.millis() - at) / 1000));
         }
+        RankedCollector ladder = ranked;
+        JsonObject potion = ladder == null ? null : ladder.board();
+        if (potion != null) {
+            all.add("ranked", potion);
+        }
         return new AssistantService.Response(200, body);
     }
 
     /** One line for the console's {@code status}. */
     String describe() {
         return String.format(Locale.ROOT, "Leaderboards: battles %d%% read, charges %d%% read, %d battles counted since the start%s",
-                archivePercent(), chargesPercent(), battlesCounted, lastProblem == null ? "" : "; " + lastProblem);
+                archivePercent(), chargesPercent(), battlesCounted, lastProblem == null ? "" : "; " + lastProblem)
+                + (ranked == null ? "" : ". " + ranked.describe());
     }
 }

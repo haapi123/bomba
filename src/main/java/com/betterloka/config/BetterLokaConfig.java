@@ -31,16 +31,6 @@ public final class BetterLokaConfig {
     private boolean translatorAi = true;
 
 
-    /** Keep watching who holds every territory, so fallen towns are noticed. */
-    private boolean townLogEnabled = true;
-
-    /**
-     * Minutes between territory sweeps. Each one is three requests and roughly 850 KB, so this is
-     * the setting that decides what the Town Logger costs to leave running. Town deletions are rare
-     * enough that half an hour loses nothing, and it is a quarter of the traffic ten minutes was.
-     */
-    private int townLogIntervalMinutes = 30;
-
     /**
      * Seconds between checks that Loka's map has changed.
      *
@@ -116,6 +106,17 @@ public final class BetterLokaConfig {
      * default rather than a choice, so it is turned off once. Turned on afterwards, it stays on.
      */
     private boolean coordsHudDefaultMigrated = false;
+
+    // --- the map and the minimap ---
+
+    /** The continent the map was last closed on, by name, and where on each one the view was: x, z, blocks per pixel. */
+    private String mapContinent = "";
+    private java.util.Map<String, double[]> mapViews = new java.util.HashMap<>();
+
+    /** The minimap in the top left corner: whether it shows, how far out it is, and how big. */
+    private boolean minimapEnabled = true;
+    private double minimapZoom = 4;
+    private int minimapSize = 100;
 
     /** Whether the player has read where their questions go. */
     private boolean assistantNoticeAccepted = false;
@@ -491,24 +492,58 @@ public final class BetterLokaConfig {
         save();
     }
 
-    public boolean townLogEnabled() {
-        return townLogEnabled;
+    public String mapContinent() {
+        return mapContinent;
     }
 
-    public void setTownLogEnabled(boolean townLogEnabled) {
-        this.townLogEnabled = townLogEnabled;
+    /** Where the map was left on a continent, as x, z and blocks per pixel; {@code null} if it never was. */
+    public double[] mapView(String continent) {
+        double[] view = mapViews == null ? null : mapViews.get(continent);
+        return view == null || view.length != 3 || !(view[2] > 0) || !Double.isFinite(view[0] + view[1] + view[2]) ? null : view.clone();
+    }
+
+    /** Keeps where the map was closed; nothing is written when it was closed just as it was opened. */
+    public void rememberMap(String continent, java.util.Map<String, double[]> views) {
+        boolean same = continent.equals(mapContinent) && mapViews != null && mapViews.keySet().equals(views.keySet())
+                && views.entrySet().stream().allMatch(entry -> java.util.Arrays.equals(entry.getValue(), mapViews.get(entry.getKey())));
+        if (!same) {
+            mapContinent = continent;
+            mapViews = new java.util.HashMap<>(views);
+            save();
+        }
+    }
+
+    public boolean minimapEnabled() {
+        return minimapEnabled;
+    }
+
+    public void setMinimapEnabled(boolean minimapEnabled) {
+        this.minimapEnabled = minimapEnabled;
         save();
     }
 
-    /** The intervals the Town Logger screen offers, in minutes. */
-    public static final int[] TOWN_LOG_INTERVALS = {2, 5, 10, 30, 60};
+    /** The closest and the furthest the minimap goes, in blocks to a pixel. */
+    public static final double MINIMAP_CLOSEST = 0.5;
+    public static final double MINIMAP_FURTHEST = 32;
 
-    public int townLogIntervalMinutes() {
-        return townLogIntervalMinutes < 1 ? 30 : townLogIntervalMinutes;
+    public double minimapZoom() {
+        return minimapZoom > 0 ? Math.max(MINIMAP_CLOSEST, Math.min(MINIMAP_FURTHEST, minimapZoom)) : 4;
     }
 
-    public void setTownLogIntervalMinutes(int minutes) {
-        this.townLogIntervalMinutes = Math.max(1, minutes);
+    public void setMinimapZoom(double blocksPerPixel) {
+        this.minimapZoom = Math.max(MINIMAP_CLOSEST, Math.min(MINIMAP_FURTHEST, blocksPerPixel));
+        save();
+    }
+
+    /** The sizes the minimap comes in, in pixels of the interface. */
+    public static final int[] MINIMAP_SIZES = {70, 100, 130, 160};
+
+    public int minimapSize() {
+        return Math.max(MINIMAP_SIZES[0], Math.min(MINIMAP_SIZES[MINIMAP_SIZES.length - 1], minimapSize));
+    }
+
+    public void setMinimapSize(int size) {
+        this.minimapSize = size;
         save();
     }
 

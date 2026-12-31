@@ -48,7 +48,7 @@ class ServerBoardsTest {
 
         ServerBoards.Served kills = boards.usable(ServerBoards.KILLS);
         assertEquals(3, kills.lines().size(), "a row with no player is left out");
-        assertEquals(new ServerBoards.Line(new UUID(1, 1), "Anna", 12, 3, 2), kills.lines().get(0));
+        assertEquals(new ServerBoards.Line(new UUID(1, 1), "Anna", 12, 3, 2, null), kills.lines().get(0));
         assertNull(kills.lines().get(1).name());
         assertNull(kills.lines().get(2).name(), "not a Minecraft name");
 
@@ -85,6 +85,20 @@ class ServerBoardsTest {
 
         now += 4 * 3_600_000L;
         assertNull(boards.usable(ServerBoards.RIVI), "hours old");
+    }
+
+    @Test
+    void theLadderComesWithRanksAndDoesNotTurnOverWithTheMonth() {
+        JsonObject body = answer(100, 30);
+        body.getAsJsonObject("boards").add("ranked", JsonParser.parseString("{\"percent\":60,\"age\":5,\"rows\":[{\"uuid\":\""
+                + new UUID(1, 1) + "\",\"name\":\"Anna\",\"value\":20,\"fights\":20,\"deaths\":4,\"rank\":\"Netherite II\"}]}"));
+        answer.complete(body);
+        boards.refreshIfDue();
+        today = LocalDate.of(2027, 1, 1);
+        ServerBoards.Line anna = boards.usable(ServerBoards.RANKED).lines().get(0);
+        assertEquals("Netherite II", anna.rank().label());
+        assertEquals(20, anna.fights());
+        assertEquals(4, anna.deaths());
     }
 
     @Test

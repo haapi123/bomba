@@ -72,7 +72,7 @@ Nothing is read until a board is opened, and one still being read shows how far 
 
 | Board | What it counts | Where from |
 | --- | --- | --- |
-| **Ranked Potion** | The potion 1v1 ladder in Loka's own order: wins–losses and rank | `webapi.lokamc.com`, which Loka's own leaderboard page reads |
+| **Ranked Potion** | Ranked 1v1: the rank, then wins–losses | Loka's player records at `api.lokamc.com`, collected by the [BetterLoka server](#betterloka-server) |
 | **Kills** | Kills in Conquest fights this calendar month (New York time), without RIVI | Loka's battle archive |
 | **Charges** | Charges taken this month | EldritchBot's fight pages, each read once and kept |
 | **Elo** | Opens the leaderboard in your browser | — |
@@ -83,6 +83,14 @@ its database as fights end, and the mod asks it for the finished boards in one s
 server does not answer within a couple of seconds, or its numbers are hours old, the mod reads the
 sources itself, as far as it has got shown meanwhile: the month's kills take a minute, RIVI of all time
 several, the first time.
+
+**Ranked comes from the server alone.** Loka's own [arena leaderboard](https://lokamc.com/leaderboards/arena)
+cannot be read by a program: the page first has Cloudflare check that a person is looking, and the
+service behind it answers `403` to anything that has not passed. BetterLoka does not try to get round
+that. Loka's public API does give each player's rank, wins and losses, one player at a time, so the
+BetterLoka server asks about everyone who has fought in the last half year — some 3,400 players, one a
+second, so the first round takes about an hour — and the top is asked again every ten minutes. Without
+the server the board says so and offers the website.
 
 **Elo is not listed in the mod.** The `robots.txt` of loka-elo.pages.dev says its data files are not for
 game mods and to ask the owner first, so the board only links to the page. With the owner's word,
@@ -177,6 +185,10 @@ caveat in the header.
 another player's. Below the Conquest record, both of Loka's ranked 1v1 ladders — Potion and Barebones — with this
 season's **duels, wins, losses, win rate, rank** and ladder position, and underneath it the **best
 rank they have ever held and the season they held it in**.
+
+Loka's ladder pages answer only a browser that has passed a human check at the moment. While that is so
+the card is filled from your own record on Loka: the rank, the wins and the losses, without the place
+or the past seasons. What follows is how it is read when the ladders do answer.
 
 Loka publishes ladders rather than players, so a lookup means fetching a ladder and indexing it: the
 current standings are two requests and arrive with the rest of the profile. "Best rank ever" needs
@@ -365,6 +377,23 @@ can be switched off from its own tab in the Loka Grinder screen.
 ## Loka Map
 
 ![Loka Map](docs/map-kalros.png)
+
+**M** opens the map from the game, exactly as it was closed: the same continent, place and zoom, the
+same territory chosen and the same panel open. M again closes it. The place and the zoom on every
+continent are kept between starts of the game. **You are the arrow**, turned the way you look, with a
+ring round it so it is found at once; the arrow button under the zoom buttons goes to you from anywhere.
+Nobody else is ever on the map.
+
+### Minimap
+
+![Minimap](docs/minimap.png)
+
+The same map in the top left corner while you play, with you in the middle, whose territory you stand
+on under it, your waypoints (one further off waits on the edge it lies past) and the important places.
+**=** zooms in and **-** zooms out, a tap at a time or held down, from a street to half a continent;
+**N** hides it and shows it again. Its size, its switch and all the keys are in **Loka Helper → HUD &
+View**. It is seen from above, as Loka's website shows it: no caves, no radar, no other players. The
+coordinates box moves under it when both are in that corner.
 
 Loka's own map, drawn from Loka's own outlines, with all five continents: **Kalros, Ascalon, Garama,
 Rivina and Balak**.
@@ -616,30 +645,33 @@ See [bot/README.md](bot/README.md) for the webhook and bot-token setup.
 
 ![Town Logger](docs/town-logger.png)
 
-Which towns have fallen, and what they were holding.
+The towns that have fallen, newest first, and the tiles they left. Each tile has its continent, its
+number and its **coordinates**. **Click a tile** and Loka Map opens on it, lit up with the fallen town's
+name over it; click the town's name for all of its tiles at once. The bell marks the tile the town
+itself stood on.
 
-The distinction the module exists for: a territory that moves from one living town to another was
-**taken in a fight** and says nothing about either side. A territory that Loka still records to a
-town it no longer has means that **town was deleted or collapsed** — and that is what the first tab
-lists, with the continent, the territory number and the beacon coordinates.
+![The tile of a fallen town](docs/town-logger-map.png)
 
-That works because Loka does not clear a deleted town's claims: the territories keep pointing at an
-id that no longer resolves. So the whole standing backlog appears on the **first sweep**, without
-having to have been running when it happened. Naming the town takes the deleted-town roster, since a
-deleted town 404s on a lookup by id.
+Loka is asked every **30 seconds** whether a town has fallen, by itself, and **Check now** looks at
+everything again at once.
 
-Three tabs: **Fallen towns**, **All changes** (captures, releases and claims as they happen) and
-**Unowned** (every territory nobody holds). The log is written to `config/betterloka/town-log.json`
-and survives restarts, so the baseline is not lost between sessions.
+A territory that moves from one living town to another was taken in a fight and is not listed. What is
+listed is a town Loka has deleted. Loka publishes no deletion date, so a fall is dated to when it was
+seen, which is to within half a minute while the game runs; a town that was already gone when the mod
+first looked says *date unknown*.
+
+Where the tiles come from: every territory the town held at the last look before it fell, those that
+still name it, and the one it stood on, which Loka's list of deleted towns names for every town ever
+deleted. So a town whose land has long been cleared still has its place. The log is kept in
+`config/betterloka/town-log.json`.
 
 ### What it costs to leave running
 
-A sweep is three requests — one per continent — and about 850 KB, and runs every **30 minutes** by
-default, the first one 5 minutes after launch. The deleted-town roster is forty small requests and is
-refreshed at most once an hour, since it only changes when a town dies. That is roughly **2.4 MB an
-hour**, and none of it competes with a screen you are looking at — background requests yield their
-place in the queue. The interval button offers 2, 5, 10, 30 and 60 minutes, **Check now** forces a
-sweep, and the whole thing can be switched off.
+The half-minute check is one request of a kilobyte: how many towns Loka has deleted. Only when that
+number moves is everything read again — who holds what and the living towns, about 2 MB, then the list
+of deleted towns, forty-odd small requests — and once an hour regardless (the list of deleted towns
+twice a day), the first time five minutes after launch. None of it competes with a
+screen you are looking at: background requests yield their place in the queue.
 
 ## Loka's mod rules
 
@@ -654,7 +686,7 @@ are **not in the mod at all**:
 | `/tl` on a key, joining a duel by itself | A macro: the mod sends no command or chat, ever |
 | Scanning shulkers | Only the item under your cursor may be looked into |
 | The opponent's duel statistics: the VS screen, their accuracy, crits, pots and ping, the shared duel database, ranked 1v1 of other players in the Player Finder | Named by the staff: your own only |
-| K/D, Elo and ping over other players' heads; whether a player is online or in a fight; who is warping in to a fight | Tracking other players' state or status |
+| K/D, Elo and ping over other players' heads (only in [the other jar](#the-jar-with-numbers-over-heads)); whether a player is online or in a fight; who is warping in to a fight | Tracking other players' state or status |
 | Timers that start themselves | Nothing acts for the player |
 
 The Player Finder, Market, Translator, Town Logger, fights on the map, Calculator, Assistant and
@@ -664,11 +696,22 @@ allowed nor forbidden by name in the list, so they rest on the staff's approval 
 New in 0.67 and **to be put to the staff before it is used on the server**:
 
 - **Leaderboard, Ranked Potion** — shows other players' ranked wins and losses, from Loka's public
-  leaderboard page. The staff named "reading the other player's duel stats" as not allowed; whether the
+  API. The staff named "reading the other player's duel stats" as not allowed; whether the
   public top 20 counts as that is theirs to say.
 - **Slot Lock** — the list allows locking hotbar slots against dropping. Locking the rest of the
   inventory, and moves into chests and shulkers goes further than that.
 - **Duels Bind**, the other leaderboards and the colours are not on the list either way.
+
+The minimap and your own arrow on the map are on the allowed list: a surface map with your own position
+and heading and fixed waypoints, and no cave mode, radar or markers of other players.
+
+### The jar with numbers over heads
+
+`betterloka-<version>-nametags.jar` is the same mod with one thing more: K/D, Elo and ping over other
+players' heads, switched on and off under Player Finder, all three off to begin with. **Loka's rules do
+not allow it, and a mod that can do it is not allowed even while it is switched off**, so using that jar
+on Loka risks a punishment. The plain `betterloka-<version>.jar` has none of it: the build leaves out the
+whole `com.betterloka.nametags` package, its mixin and its texts. Put only one of the two in `mods/`.
 
 ## Installing
 
@@ -691,8 +734,9 @@ links to.
 **Loka's own API** supplies rank, account age, town rosters, territory ownership, the deleted-town
 roster and the battles running right now — the things EldritchBot does not track.
 
-**Loka's ranked ladders** at `webapi.lokamc.com` are what the leaderboard page on the site reads, so
-the mod reads them directly rather than scraping the page around them.
+**Loka's ranked ladders** at `webapi.lokamc.com` are what the leaderboard page on the site reads. It
+answers only a browser that has passed Cloudflare's check, so the Leaderboard's Ranked board comes from
+Loka's player records through the BetterLoka server instead.
 
 **Loka Elo** at `loka-elo.pages.dev` supplies the Conquest Elo and every name each account has had —
 its public `meta.json` and `leaderboard.json`, the two files its own page loads, and nothing else.
@@ -701,7 +745,7 @@ its public `meta.json` and `leaderboard.json`, the two files its own page loads,
 the same request the game makes for every player it meets.
 
 **The BetterLoka server** answers Loka Assistant's questions (see [Loka Assistant](#loka-assistant) for
-what is sent) and hands out the Leaderboard's kills and charges from its database. The Leaderboard
+what is sent) and hands out the Leaderboard's ranked, kills and charges from its database. The Leaderboard
 asks for them without logging in and without saying who is asking.
 
 A full profile is about ten requests and lands in roughly a second. The card appears as soon as the
@@ -830,31 +874,25 @@ module opens whichever was open last.
 
 ![Loka Calculator](docs/calculator.png)
 
-What a conquest fight is worth in Strength, before it is fought.
+What a conquest fight is worth in Strength, before it is fought, in three steps down the window:
 
-Type your town (the first time it is looked up from your own name) or your alliance, and the screen
-fills in the rest:
+1. **Your town.** Type it, or your alliance (the first time it is looked up from your own name). A
+   green tick says who was found; a town in an alliance fights with the alliance's Strength. Beside it,
+   **the continent or Balak**. **?** explains the rest.
+2. **The fight**, picked in one of four ways:
+   - **Rivals** — the ranking, with a bar for each side's Strength and what beating them gives (green)
+     and losing costs (red). Click whom you fight.
+   - **Declared** — the fights Loka has on its books for you: a sword where you attack, a shield where
+     you defend, and when it starts.
+   - **Series** — several fights in a row, each from the Strength the one before left: **Win**,
+     **Loss**, or five at once, with a bar for every fight. Five wins are worth less than five times
+     the first.
+   - **By hand** — your Strength, theirs and the lower town's level.
+3. **The result**, always at the bottom: you against them, and two tiles — **if you win** in green and
+   **if you lose** in red — with the change, the Strength it leaves and the place in the ranking. A
+   fight Loka would not allow (either side's win worth 3 or less) says so in amber instead.
 
-- **Who you fight as.** A town in an alliance fights with the alliance's Strength, so that is what
-  is shown, with its place on its continent and on Balak.
-- **Declared fights.** Every fight on Loka's books that your side is in: whether you are attacking
-  or defending, against whom, when it starts, and what a **win** gains and a **loss** costs — with
-  the place either would leave you in, and the continent's top three after each.
-- **Against anyone.** The whole ranking of your continent (or of Balak, with the button top right),
-  and for every other side the same two numbers. A side in the top three shows how many players
-  Loka wants at the inhibitor to attack it; a fight where either side's win would be worth 3 or less
-  is marked as not allowed.
-- **Simulate fights ahead.** Add wins and losses — one at a time, or five at once — and they are
-  played out in order, each from the Strength the one before left: five wins in a row are worth
-  less than five times the first (+13, +11, +9, +8, +7 from level). Each fight shows the change,
-  both sides' Strength after it and your place; at the end, the total and the continent's top three.
-  A fight Loka would not allow (either side's win worth 3 or less) is shown and counts for nothing.
-  The opponent is the side picked in the table, else the other side of a declared fight, else the
-  side just above you; mix opponents by clicking another row between fights. **Undo** and **Clear**.
-- **By hand.** Three boxes at the bottom — your Strength, theirs, the lower of the two towns'
-  levels — for anything else. Clicking a row of the table fills them in.
-
-![Simulating fights ahead](docs/calculator-simulation.png)
+![A series of fights](docs/calculator-simulation.png)
 
 The same numbers are on the **Loka Map**: every fight in the Fights list says what it is worth to
 each side, the territory's card says it too, and a fight's details show both outcomes and the
@@ -972,9 +1010,9 @@ Measured end to end, opening the Player Finder and then the town roster:
 | Player Finder, complete | 2750 ms | 2153 ms | **1894 ms** |
 | Downloaded | ~4 MB | ~1.2 MB | **~0.2 MB** |
 
-The territory sweep also went from every 10 minutes to **every 30**, with the first one 5 minutes
-after launch rather than 1 — starting the game already saturates a connection, and a sweep on top of
-that is exactly when somebody opens the first screen.
+The territory sweep runs once an hour, and at once when Loka's count of deleted towns moves; the first
+one is five minutes after launch — starting the game already saturates a connection, and a sweep on top
+of that is exactly when somebody opens the first screen.
 
 ### Nothing waits for a sweep
 
@@ -982,8 +1020,7 @@ that is exactly when somebody opens the first screen.
   ten minutes — and the last whole market is kept on disk (`market-cache.json`), so the square opens
   full at once, even on a fresh start, and a refresh replaces it when it lands. A search shows the
   offers already in hand immediately and swaps in the current ones a moment later.
-- **The ranked ladders** are read straight after joining as well, both at once, and the best-rank
-  index is built with every season in parallel (about four seconds rather than eight) — and only a
+- **Your own best rank** is found in an index built with every season in parallel (about four seconds rather than eight) — and only a
   complete index is saved. One that came back with a season missing used to be kept for the session
   and saved for a day, which is how a player's Best rank could stay blank.
 - **Long jobs have their own lane.** The battle archive, the ranked history and the market sweep run
@@ -1014,7 +1051,7 @@ side, so one panel server hosts all of it:
   form and members with an approving role approve them into the knowledge base.
 - **The [Discord bot](#discord-bot).**
 - **The Leaderboard's numbers.** It adds up every player's kills and charges by month in a MySQL or
-  MariaDB database and gives the mod the finished boards.
+  MariaDB database, collects everyone's ranked record beside them, and gives the mod the finished boards.
 
 Everything is set in one file, `betterloka-server.json`, written on the first start: the leaderboard's
 database, the Claude API key, the Discord bot and the assistant. What the files of the two older jars
@@ -1047,8 +1084,10 @@ now needs just to start. From 26.1 the game ships unobfuscated with Mojang's own
 no mappings to download and the code reads the same as the game.
 
 ```bash
-./gradlew build          # jar lands in build/libs/
+./gradlew build          # jars land in build/libs/
 ```
+
+Two jars of the mod: the plain one, and `-nametags` ([above](#the-jar-with-numbers-over-heads)).
 
 `./gradlew build` also builds the server, with the Discord bot in it:
 `assistant/build/libs/betterloka-server.jar`.

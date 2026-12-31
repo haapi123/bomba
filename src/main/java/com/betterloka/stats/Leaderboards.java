@@ -2,7 +2,6 @@ package com.betterloka.stats;
 
 import com.betterloka.BetterLoka;
 import com.betterloka.api.ApiException;
-import com.betterloka.api.ArenaApi;
 import com.betterloka.api.LokaApi;
 import com.betterloka.api.model.ArenaEntry;
 import com.betterloka.api.model.ArenaRank;
@@ -13,14 +12,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
 
 /**
- * The top twenty of everything the Leaderboard shows, each from where it is published: the potion
- * ladder from Loka's own standings, kills from Loka's battle archive, charges from EldritchBot.
+ * The top twenty of everything the Leaderboard shows, each from where it is published: kills from
+ * Loka's battle archive, charges from EldritchBot, the potion ladder from Loka's player records.
+ *
+ * <p>The ladder comes from the BetterLoka server alone. Loka's own page of it checks for a human
+ * before it gives its numbers, so no mod can read it; the server puts the ladder together from every
+ * known player's public record instead, which is far too many requests for one player's game.
  *
  * <p>Kills and charges come ready made from the BetterLoka server's database when it answers
  * ({@link ServerBoards}); only when it does not are they worked out here, which takes a while.
@@ -77,12 +79,10 @@ public final class Leaderboards {
         }
     }
 
-    private static final long RANKED_REFRESH_MILLIS = 5 * 60 * 1000L;
     /** How long a name that could not be looked up is left before it is tried again. */
     private static final long NAME_RETRY_MILLIS = 60 * 1000L;
 
     private final ServerBoards server;
-    private final ArenaService arena;
     private final BattleIndex battles;
     private final MonthCharges charges;
     private final EloService elo;
@@ -90,18 +90,16 @@ public final class Leaderboards {
     private final ExecutorService background;
     private final ExecutorService lookups;
 
-    private volatile Board ranked = Board.of(State.LOADING);
-    private volatile long rankedAt;
-    private volatile CompletableFuture<?> rankedLoad;
+    /** Only for a picture taken where the server cannot be reached; otherwise {@code null}. */
+    private volatile Board ranked;
 
     private final Map<UUID, String> names = new ConcurrentHashMap<>();
     private final Set<UUID> asking = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Long> nameFailedAt = new ConcurrentHashMap<>();
 
-    public Leaderboards(ServerBoards server, ArenaService arena, BattleIndex battles, MonthCharges charges, EloService elo, LokaApi loka,
+    public Leaderboards(ServerBoards server, BattleIndex battles, MonthCharges charges, EloService elo, LokaApi loka,
                         ExecutorService background, ExecutorService lookups) {
         this.server = server;
-        this.arena = arena;
         this.battles = battles;
         this.charges = charges;
         this.elo = elo;
@@ -122,7 +120,7 @@ public final class Leaderboards {
             }
         }
         switch (kind) {
-            case RANKED -> wantRanked();
+            case RANKED -> server.refreshIfDue();
             case KILLS, RIVI -> {
                 battles.watched();
                 battles.startIndexing(background);
@@ -139,10 +137,7 @@ public final class Leaderboards {
     /** Tries a board that failed again now. */
     public void retry(Kind kind) {
         server.retry();
-        if (kind == Kind.RANKED) {
-            rankedAt = 0;
-            ranked = Board.of(State.LOADING);
-        } else if (kind == Kind.CHARGES) {
+        if (kind == Kind.CHARGES) {
             charges.retry();
         }
         want(kind);
@@ -156,7 +151,7 @@ public final class Leaderboards {
      */
     public Board board(Kind kind, boolean wholeCareer) {
         return switch (kind) {
-            case RANKED -> ranked;
+            case RANKED -> ranked != null ? ranked : served(ServerBoards.RANKED, () -> Board.of(State.NOT_PERMITTED));
             case KILLS -> served(ServerBoards.KILLS, () -> kills(false, false));
             case RIVI -> served(wholeCareer ? ServerBoards.RIVI : ServerBoards.RIVI_MONTH, () -> kills(true, wholeCareer));
             case CHARGES -> served(ServerBoards.CHARGES, this::charges);
@@ -167,24 +162,6 @@ public final class Leaderboards {
     /** For the dev harness: a ladder to show where Loka's own cannot be reached. */
     public void devRanked(List<ArenaEntry> ladder) {
         ranked = new Board(State.READY, ranked(ladder), 1, 1);
-        rankedAt = System.currentTimeMillis();
-    }
-
-    private synchronized void wantRanked() {
-        CompletableFuture<?> running = rankedLoad;
-        if (running != null && !running.isDone()
-                || rankedAt != 0 && System.currentTimeMillis() - rankedAt < RANKED_REFRESH_MILLIS) {
-            return;
-        }
-        rankedLoad = arena.top(ArenaApi.Ladder.POTION, SIZE).handle((rows, error) -> {
-            rankedAt = System.currentTimeMillis();
-            if (error == null && rows != null && !rows.isEmpty()) {
-                ranked = new Board(State.READY, ranked(rows), 1, 1);
-            } else if (ranked.rows().isEmpty()) {
-                ranked = Board.of(State.FAILED);
-            }
-            return null;
-        });
     }
 
     static List<Row> ranked(List<ArenaEntry> ladder) {
@@ -205,7 +182,7 @@ public final class Leaderboards {
         List<Row> rows = new ArrayList<>();
         for (ServerBoards.Line line : served.lines()) {
             rows.add(new Row(rows.size() + 1, line.uuid(), line.name() == null ? name(line.uuid()) : line.name(),
-                    line.value(), line.fights(), line.deaths(), null));
+                    line.value(), line.fights(), line.deaths(), line.rank()));
         }
         State state = served.percent() >= 100 ? State.READY : rows.isEmpty() ? State.LOADING : State.PARTIAL;
         return new Board(state, List.copyOf(rows), served.percent(), 100);

@@ -322,6 +322,12 @@ With a database set (`leaderboardDatabase`, below), one thread keeps the mod's L
 - **Kills** from Loka's battle archive (`api.lokamc.com/battlezones`), Conquest and RIVI apart, only
   for players who took part;
 - **charges** from EldritchBot's fight pages, this month's;
+- **ranked 1v1** from Loka's player records (`api.lokamc.com/players`), on a thread of its own: Loka's
+  ladder page cannot be read by a program (Cloudflare checks that a person is looking, else `403`), but
+  the public API gives each player's rank, wins and losses. Everyone who fought in the last half year is
+  asked about, some 3,400 players at one a second, so **the first round takes about an hour**; then the
+  top 40 every ten minutes, the ranked every six hours and the rest every three days. The order is the
+  rank, then wins less losses; Loka publishes no finer one there;
 - **names** from Loka, for whoever is on a board, checked again every week.
 
 The first run reads this month's battles, then its fights, then the rest of the archive (some 520
@@ -333,6 +339,7 @@ clock, as in the mod; months gone by stay in the database.
 | --- | --- |
 | `loka_kills` | `format` (`conquest`/`rivi`), `month_key` (`2026-12`), `player`, `fights`, `kills`, `deaths` |
 | `loka_charges` | `month_key`, `player`, `fights`, `charges` |
+| `loka_ranked` | `player`, `ladder_rank`, `wins`, `losses`, `checked_at` |
 | `loka_players` | `player`, `name`, `checked_at` |
 | `loka_counted` | the battles and fights already added up, so none is added twice |
 | `loka_progress` | how far the reading has got |
@@ -340,14 +347,14 @@ clock, as in the mod; months gone by stay in the database.
 A fight whose EldritchBot page cannot be read, or that was just fought and has nobody on it yet, is
 tried again every round for three hours. A battle is marked counted in the same transaction that adds it up, so a crash or restart at any
 moment neither loses nor doubles one. To count everything again from nothing, stop the server, drop
-the five tables and start it.
+the six tables and start it.
 
 `GET /v1/leaderboards` gives the mod the top twenty of each board, with how much has been read
 (`percent`) and how many seconds ago the source was last looked at (`age`). It needs no login: the
 numbers are public and the same for everybody. The mod asks at most once a minute while the
 Leaderboard is open; with no answer, or one three hours old, it works the board out itself as before.
-The ranked potion ladder is not here: Loka's ladder site refuses hosting companies (HTTP 403), so the
-mod reads that one itself, in one request.
+Ranked comes only from here: without the server, or before its first round has found anybody, the mod
+says so and links to the website.
 
 ## The database, and duel statistics — `leaderboardDatabase`
 

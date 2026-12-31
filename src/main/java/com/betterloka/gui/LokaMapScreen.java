@@ -1,6 +1,7 @@
 package com.betterloka.gui;
 
 import com.betterloka.BetterLokaClient;
+import com.betterloka.config.BetterLokaConfig;
 import com.betterloka.api.model.ScheduledFight;
 import com.betterloka.fights.FightWatch;
 import com.betterloka.helper.ImportantPlaces;
@@ -31,6 +32,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -61,13 +63,19 @@ public class LokaMapScreen extends Screen implements LokaStyled {
 
     private static final Map<Continent, View> VIEWS = new EnumMap<>(Continent.class);
 
-    /** The continent last looked at, so reopening the map lands where it was left. */
-    private static Continent lastContinent = Continent.KALROS;
+    /** The continent last looked at, so reopening the map lands where it was left; {@code null} until there is one. */
+    private static Continent lastContinent;
 
-    private final Screen parent;
+    /** The map as it was last closed: the very screen, with its view, its selection and its panels. */
+    private static LokaMapScreen last;
+
+    /** Whether the views kept in the config from the last time the game ran have been read. */
+    private static boolean restored;
+
+    private Screen parent;
     private final LokaWindow window;
 
-    private Continent continent = lastContinent;
+    private Continent continent;
 
     /**
      * What this frame is drawing, taken from the store once per frame.
@@ -179,6 +187,10 @@ public class LokaMapScreen extends Screen implements LokaStyled {
     private Button townButton;
     /** A territory to select and fly to, asked for by the town screen, once the map is drawn. */
     private String pendingTerritoryNumber;
+    /** A fallen town whose old tiles are lit, their numbers, and the one still to be flown to: "" is all of them. */
+    private String fallenTown;
+    private List<String> fallenNumbers = List.of();
+    private String pendingFallen;
     private MapSearch search;
     private MapDataStore.Snapshot searchBuiltFrom;
     private Found found;
@@ -238,6 +250,54 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         this.parent = parent;
         this.window = new LokaWindow(this.title, Component.translatable("betterloka.module.loka_map.desc"),
                 this::onClose).content(MAX_CONTENT_WIDTH, Integer.MAX_VALUE);
+        restore();
+        if (lastContinent == null) {
+            // Never looked at: where the player stands is the likeliest thing to be looked for.
+            Continent here = Whereabouts.continent();
+            lastContinent = here == null ? Continent.KALROS : here;
+        }
+        this.continent = lastContinent;
+    }
+
+    /** The map exactly as it was closed: the same place and zoom, with whatever was selected and open. */
+    public static LokaMapScreen reopen(Screen parent) {
+        if (last == null) {
+            return new LokaMapScreen(parent);
+        }
+        last.parent = parent;
+        return last;
+    }
+
+    /** The views from the last time the game ran. */
+    private static void restore() {
+        if (restored) {
+            return;
+        }
+        restored = true;
+        BetterLokaConfig config = BetterLokaClient.config();
+        for (Continent each : Continent.values()) {
+            double[] at = config.mapView(each.name());
+            if (at != null) {
+                VIEWS.putIfAbsent(each, new View(at[0], at[1], at[2]));
+                if (lastContinent == null && each.name().equals(config.mapContinent())) {
+                    lastContinent = each;
+                }
+            }
+        }
+    }
+
+    /**
+     * The map on the tiles a fallen town left: flown to one of them, all of them lit, and the town's
+     * name over them although nobody holds them any more.
+     *
+     * @param focus the one to fly to and select; {@code null} for all of them
+     */
+    public static LokaMapScreen fallen(Screen parent, Continent continent, String town, List<String> numbers, String focus) {
+        LokaMapScreen map = on(parent, continent);
+        map.fallenTown = town;
+        map.fallenNumbers = List.copyOf(numbers);
+        map.pendingFallen = focus == null ? "" : focus;
+        return map;
     }
 
     /** The map, opened on {@code continent} rather than the one last looked at. */
@@ -272,6 +332,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
 
     @Override
     protected void init() {
+        last = this;
         window.layout(this.width, this.height);
         // The town roster and the alliances, for the vulnerability windows on the territory cards.
         VulnInfo.prefetch();
@@ -394,6 +455,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
             if (territory.number().equals(pendingTerritoryNumber)) {
                 pendingTerritoryNumber = null;
                 found = null;
+                fallenTown = null;
                 selectedNumber = territory.number();
                 selected = territory;
                 closePin();
@@ -401,6 +463,53 @@ public class LokaMapScreen extends Screen implements LokaStyled {
                         territory.centerX(), territory.centerZ()));
                 return;
             }
+        }
+    }
+
+    /** Lights a fallen town's old tiles and flies to the one asked for, or to all of them. */
+    private void applyPendingFallen() {
+        List<MapTerritory> tiles = fallenTiles();
+        if (tiles.isEmpty()) {
+            pendingFallen = null;
+            return;
+        }
+        MapTerritory focus = null;
+        for (MapTerritory tile : tiles) {
+            if (tile.number().equals(pendingFallen)) {
+                focus = tile;
+            }
+        }
+        pendingFallen = null;
+        closePin();
+        if (focus == null && tiles.size() == 1) {
+            focus = tiles.get(0);
+        }
+        selected = focus;
+        selectedNumber = focus == null ? null : focus.number();
+        found = new Found(continent, MapSearch.Kind.TERRITORY, "", tiles.get(0).centerX(), tiles.get(0).centerZ(), System.currentTimeMillis());
+        flyTo(new MapSearch.Hit(MapSearch.Kind.TERRITORY, fallenTown, tiles.get(0), focus == null ? tiles : List.of(focus),
+                tiles.get(0).centerX(), tiles.get(0).centerZ()));
+    }
+
+    private List<MapTerritory> fallenTiles() {
+        if (fallenTown == null) {
+            return List.of();
+        }
+        return territories().stream().filter(territory -> fallenNumbers.contains(territory.number())).toList();
+    }
+
+    /** The fallen town's name, once: over the tile it stood on, or else over the first of its others in view. */
+    private void drawFallenNames(GuiGraphicsExtractor context) {
+        List<MapTerritory> inView = new ArrayList<>(fallenTiles());
+        inView.removeIf(this::offScreen);
+        inView.sort(Comparator.comparingInt(tile -> fallenNumbers.indexOf(tile.number())));
+        for (MapTerritory tile : inView.stream().limit(1).toList()) {
+            Component name = Component.translatable("betterloka.town_log.map_label", fallenTown);
+            int w = this.font.width(name) + 10;
+            int x = screenXOf(tile.centerX()) - w / 2;
+            int y = screenYOf(tile.centerZ()) - MapStyle.ICON_SIZE / 2 - 17;
+            HelperUi.framed(context, x, y, w, 13, 4, Theme.navy(0xF0141419), GuiTheme.BAD);
+            context.text(this.font, name, x + 5, y + 3, HelperUi.TEXT);
         }
     }
 
@@ -422,6 +531,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         selectedNumber = null;
         selected = null;
         found = null;
+        fallenTown = null;
         missedQuery = null;
         closePin();
         centred = false;
@@ -605,6 +715,11 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         return zoomOutY() + MapStyle.ZOOM_BUTTON_SIZE + MapStyle.ZOOM_BUTTON_GAP * 3;
     }
 
+    /** Under the download, set apart like it: goes to where the player stands. */
+    private int meY() {
+        return downloadY() + MapStyle.ZOOM_BUTTON_SIZE + MapStyle.ZOOM_BUTTON_GAP * 3;
+    }
+
     private boolean overButton(double screenX, double screenY, int buttonY) {
         int x = zoomButtonX();
         return screenX >= x && screenX < x + MapStyle.ZOOM_BUTTON_SIZE
@@ -615,7 +730,8 @@ public class LokaMapScreen extends Screen implements LokaStyled {
     private boolean overMapButton(double screenX, double screenY) {
         return mapWidth > 0 && (overButton(screenX, screenY, zoomInY())
                 || overButton(screenX, screenY, zoomOutY())
-                || overButton(screenX, screenY, downloadY()));
+                || overButton(screenX, screenY, downloadY())
+                || overButton(screenX, screenY, meY()));
     }
 
     @Override
@@ -691,6 +807,10 @@ public class LokaMapScreen extends Screen implements LokaStyled {
             toggleDownload();
             return true;
         }
+        if (mapWidth > 0 && overButton(click.x(), click.y(), meY())) {
+            goToMe();
+            return true;
+        }
         if (insideMap(click.x(), click.y())) {
             dragging = true;
             // A drag has to follow the hand exactly, so a zoom still running is finished here rather
@@ -738,6 +858,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
                 // Picking something else puts the search's light out; picking what it lit keeps it.
                 if (selected == null || !litTerritories().contains(selected)) {
                     found = null;
+                    fallenTown = null;
                 }
             }
             return true;
@@ -851,6 +972,13 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         if (pendingTerritoryNumber != null) {
             applyPendingTerritory();
         }
+        if (pendingFallen != null) {
+            applyPendingFallen();
+        }
+        if (pendingWhereabouts) {
+            pendingWhereabouts = false;
+            flyToMe();
+        }
         if (townButton != null) {
             townButton.active = selectedTown() != null;
         }
@@ -897,7 +1025,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         context.fill(mapX, mapY, mapX + mapWidth, mapY + mapHeight, MapStyle.OCEAN);
         devFrameQuads = 0;
         long devStart = System.nanoTime();
-        drawTerrain(context);
+        new MapGround(continent, view.centerX(), view.centerZ(), blocksPerPixel, mapX, mapY, mapWidth, mapHeight).draw(context);
         long devAfterTerrain = System.nanoTime();
         devTerrainNanos = devAfterTerrain - devStart;
 
@@ -947,12 +1075,57 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         for (ImportantPlaces.Place place : places) {
             drawPlace(context, place, place.equals(hoveredPlace));
         }
+        drawFallenNames(context);
         devIconNanos = System.nanoTime() - devAfterBorders;
         matrices.popMatrix();
+        drawMe(context);
 
         drawZoomButtons(context, mouseX, mouseY);
         drawViewNote(context, mouseX, mouseY);
         context.disableScissor();
+    }
+
+    // --- where the player is ---
+
+    /** Whether the view should go to the player as soon as their continent is drawn. */
+    private boolean pendingWhereabouts;
+
+    /** The player's own arrow, turned the way they look, when they stand on the continent shown. */
+    private void drawMe(GuiGraphicsExtractor context) {
+        if (this.minecraft.player == null || Whereabouts.continent() != continent) {
+            return;
+        }
+        float x = (float) screenXExact(this.minecraft.player.getX());
+        float y = (float) screenYExact(this.minecraft.player.getZ());
+        if (x < mapX - 20 || x > mapX + mapWidth + 20 || y < mapY - 20 || y > mapY + mapHeight + 20) {
+            return;
+        }
+        PlayerMarker.ping(context, x, y, HelperUi.GOLD);
+        PlayerMarker.draw(context, x, y, this.minecraft.player.getYRot(), 1f, HelperUi.GOLD);
+        Component you = Component.translatable("betterloka.map.you");
+        int w = this.font.width(you) + 8;
+        int left = Math.round(x) - w / 2;
+        int top = Math.round(y) + 10;
+        HelperUi.round(context, left, top, w, 11, 3, Theme.navy(0xD0141419));
+        context.text(this.font, you, left + 4, top + 2, HelperUi.GOLD_LIGHT);
+    }
+
+    /** Glides to the player, on their own continent. */
+    private void goToMe() {
+        Continent here = Whereabouts.continent();
+        if (here == null) {
+            return;
+        }
+        if (here != continent) {
+            select(here);
+        }
+        pendingWhereabouts = true;
+    }
+
+    private void flyToMe() {
+        view.flyTo(Math.min(view.targetZoom(), SEARCH_MARKER_ZOOM), this.minecraft.player.getX(), this.minecraft.player.getZ());
+        centred = true;
+        rememberView();
     }
 
     // --- Loka Helper's important places ---
@@ -1063,116 +1236,11 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         MapStyle.downloadButton(context, zoomButtonX(), downloadY(), MapStyle.ZOOM_BUTTON_SIZE,
                 overButton(mouseX, mouseY, downloadY()), !territories().isEmpty(),
                 BetterLokaClient.terrainDownload().running());
-    }
-
-    /**
-     * Loka's own ground, in two layers.
-     *
-     * <p>The coarse one covers the whole continent in a few dozen tiles, so the island is there
-     * complete the moment the map opens. The sharp one is drawn over it and only for the window
-     * being looked at. Where a sharp tile has not arrived the coarse one is left showing, which is
-     * why closing in never flashes holes.
-     */
-    private void drawTerrain(GuiGraphicsExtractor context) {
-        MapTerrain terrain = BetterLokaClient.mapTerrain();
-        terrain.beginFrame();
-
-        drawTerrainLayer(context, terrain, MapTerrain.BASE_LEVEL);
-        // Blocks per real pixel, not per interface pixel: see MapTerrain.levelFor.
-        int detail = devLegacyTerrain
-                ? MapTerrain.devLegacyLevelFor(blocksPerPixel)
-                : MapTerrain.levelFor(MapTerrain.perRealPixel(blocksPerPixel));
-        // Step out until the layer fits the texture budget. See MapTerrain.MAX_DETAIL_TILES.
-        while (detail < MapTerrain.BASE_LEVEL && tilesAcross(detail) > MapTerrain.MAX_DETAIL_TILES) {
-            detail++;
-        }
-        if (detail < MapTerrain.BASE_LEVEL) {
-            drawTerrainLayer(context, terrain, detail);
-            prefetchRing(terrain, detail);
-        }
-    }
-
-    /** How many tiles of one level the window covers. */
-    private int tilesAcross(int level) {
-        int step = 1 << level;
-        long columns = (MapTerrain.tileXAt(worldXAt(mapX + mapWidth), level)
-                - MapTerrain.tileXAt(worldLeft(), level)) / step + 1;
-        long rows = (MapTerrain.tileYAt(worldTop(), level)
-                - MapTerrain.tileYAt(worldZAt(mapY + mapHeight), level)) / step + 1;
-        return (int) Math.min(Integer.MAX_VALUE, Math.max(0, columns) * Math.max(0, rows));
-    }
-
-    /**
-     * Asks for the ring of tiles just outside the window.
-     *
-     * <p>A tile is only ever asked for when it is about to be drawn, which means the first frame it
-     * is wanted is the first frame anyone has heard of it — so a pan walks a moving edge of ground
-     * that has not arrived. One ring of margin covers the distance a drag crosses while a tile is in
-     * the air, and costs nothing once fetched: tiles are kept on disk.
-     */
-    private void prefetchRing(MapTerrain terrain, int level) {
-        int step = 1 << level;
-        int firstX = MapTerrain.tileXAt(worldLeft(), level) - step;
-        int lastX = MapTerrain.tileXAt(worldXAt(mapX + mapWidth), level) + step;
-        int firstY = MapTerrain.tileYAt(worldZAt(mapY + mapHeight), level) - step;
-        int lastY = MapTerrain.tileYAt(worldTop(), level) + step;
-        for (int tileX = firstX; tileX <= lastX; tileX += step) {
-            for (int tileY = firstY; tileY <= lastY; tileY += step) {
-                boolean edge = tileX == firstX || tileX == lastX || tileY == firstY || tileY == lastY;
-                if (edge) {
-                    terrain.tile(continent, level, tileX, tileY);
-                }
-            }
-        }
-    }
-
-    /**
-     * One zoom's worth of ground, drawn as a single transformed sheet.
-     *
-     * <p>The tiles are laid out on their own whole-texel grid and the grid is then placed and scaled
-     * to the view, rather than each tile being rounded onto screen pixels by itself. Two things fall
-     * out of that. Neighbours share an edge exactly whatever the zoom happens to be, so the grid of
-     * hairline seams the old placement drew through the ground cannot occur. And the sheet is placed
-     * at a fractional position, so panning slides it rather than stepping it a whole pixel at a time
-     * — which at the interface scales people actually play at was a jump of three or four real
-     * pixels, and is most of what "not smooth" was.
-     */
-    private void drawTerrainLayer(GuiGraphicsExtractor context, MapTerrain terrain, int level) {
-        int step = 1 << level;
-        int firstX = MapTerrain.tileXAt(worldLeft(), level);
-        int lastX = MapTerrain.tileXAt(worldXAt(mapX + mapWidth), level);
-        int firstY = MapTerrain.tileYAt(worldZAt(mapY + mapHeight), level);
-        int lastY = MapTerrain.tileYAt(worldTop(), level);
-
-        // Tile indices count west to east but south to north, so the grid's own corner is the
-        // westernmost column and the northernmost row: firstX and lastY.
-        double cornerWorldX = MapTerrain.tileWorldX(firstX);
-        double cornerWorldZ = MapTerrain.tileWorldZ(lastY);
-        float scale = (float) (MapTerrain.blocksPerTile(level) / blocksPerPixel / MapTerrain.TILE_PIXELS);
-        if (scale <= 0 || !Float.isFinite(scale)) {
-            return;
-        }
-
-        var matrices = context.pose();
-        matrices.pushMatrix();
-        matrices.translate((float) screenXExact(cornerWorldX), (float) screenYExact(cornerWorldZ));
-        matrices.scale(scale, scale);
-        for (int tileX = firstX; tileX <= lastX; tileX += step) {
-            int gridX = (tileX - firstX) / step * MapTerrain.TILE_PIXELS;
-            for (int tileY = firstY; tileY <= lastY; tileY += step) {
-                var id = terrain.tile(continent, level, tileX, tileY);
-                if (id == null) {
-                    continue;
-                }
-                int gridY = (lastY - tileY) / step * MapTerrain.TILE_PIXELS;
-                context.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, id,
-                        gridX, gridY, 0f, 0f,
-                        MapTerrain.TILE_PIXELS, MapTerrain.TILE_PIXELS,
-                        MapTerrain.TILE_PIXELS, MapTerrain.TILE_PIXELS,
-                        MapTerrain.TILE_PIXELS, MapTerrain.TILE_PIXELS, 0xFFFFFFFF);
-            }
-        }
-        matrices.popMatrix();
+        boolean somewhere = Whereabouts.continent() != null;
+        MapStyle.button(context, this.font, zoomButtonX(), meY(), MapStyle.ZOOM_BUTTON_SIZE, "",
+                overButton(mouseX, mouseY, meY()), somewhere);
+        PlayerMarker.draw(context, zoomButtonX() + MapStyle.ZOOM_BUTTON_SIZE / 2f, meY() + MapStyle.ZOOM_BUTTON_SIZE / 2f,
+                180, 0.75f, somewhere ? HelperUi.GOLD : HelperUi.FAINT);
     }
 
     private void drawIcon(GuiGraphicsExtractor context, MapTerritory territory) {
@@ -1258,6 +1326,9 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         // because the two are never both interesting and a second line would crowd the map.
         Component note = downloadNote(mouseX, mouseY);
         int colour = GuiTheme.MUTED;
+        if (note == null && overButton(mouseX, mouseY, meY())) {
+            note = Component.translatable(Whereabouts.continent() == null ? "betterloka.map.me_nowhere" : "betterloka.map.me");
+        }
         if (note == null) {
             note = Component.translatable("betterloka.map.view",
                     Math.round(view.centerX()), Math.round(view.centerZ()));
@@ -1806,6 +1877,11 @@ public class LokaMapScreen extends Screen implements LokaStyled {
             closePin();
             return true;
         }
+        // The key that opened it closes it, except while it is a letter being typed.
+        if (!searchField.isFocused() && BetterLokaClient.lokaMapKey() != null && BetterLokaClient.lokaMapKey().matches(input)) {
+            onClose();
+            return true;
+        }
         return super.keyPressed(input);
     }
 
@@ -1829,6 +1905,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         String query = searchField.getValue().trim();
         if (query.isEmpty()) {
             found = null;
+            fallenTown = null;
             missedQuery = null;
             return;
         }
@@ -1843,6 +1920,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         }
         missedQuery = null;
         searchedFor = query;
+        fallenTown = null;
         found = new Found(continent, hit.kind(),
                 hit.kind() == MapSearch.Kind.TERRITORY ? hit.focus().number() : hit.name(),
                 hit.x(), hit.z(), System.currentTimeMillis());
@@ -1877,6 +1955,9 @@ public class LokaMapScreen extends Screen implements LokaStyled {
 
     /** The territories the search has lit, as this frame's snapshot describes them. */
     private List<MapTerritory> litTerritories() {
+        if (fallenTown != null) {
+            return fallenTiles();
+        }
         if (found == null || found.continent() != continent) {
             return List.of();
         }
@@ -2037,6 +2118,17 @@ public class LokaMapScreen extends Screen implements LokaStyled {
                 .ifPresent(best -> openTownInfo(best.getKey()));
     }
 
+    /** Where the "go to me" button is. */
+    public int[] devMeButton() {
+        return new int[]{zoomButtonX() + MapStyle.ZOOM_BUTTON_SIZE / 2, meY() + MapStyle.ZOOM_BUTTON_SIZE / 2};
+    }
+
+    /** The continent, the view and what is chosen, on one line, to compare two openings by. */
+    public String devView() {
+        return String.format(Locale.ROOT, "%s %.1f %.1f %.3f selected=%s fallen=%s%s", continent, view.targetCenterX(), view.targetCenterZ(),
+                view.targetZoom(), selectedNumber, fallenTown, fallenNumbers);
+    }
+
     /** Switches continent as its tab would. */
     public void devSelect(Continent target) {
         select(target);
@@ -2044,10 +2136,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
 
     /** The detail level drawn now, and the terrain's state for this continent at it and at the base. */
     public String devTerrainState() {
-        int detail = MapTerrain.levelFor(MapTerrain.perRealPixel(blocksPerPixel));
-        while (detail < MapTerrain.BASE_LEVEL && tilesAcross(detail) > MapTerrain.MAX_DETAIL_TILES) {
-            detail++;
-        }
+        int detail = new MapGround(continent, view.centerX(), view.centerZ(), blocksPerPixel, mapX, mapY, mapWidth, mapHeight).detail();
         MapTerrain terrain = BetterLokaClient.mapTerrain();
         return continent + " detail=" + detail + " [" + terrain.devState(continent.world(), detail) + "] base=["
                 + terrain.devState(continent.world(), MapTerrain.BASE_LEVEL) + "]";
@@ -2216,7 +2305,14 @@ public class LokaMapScreen extends Screen implements LokaStyled {
 
     @Override
     public void removed() {
-        // Closed by any route — the map key, a teleport, a disconnect — the texture goes with it.
+        // Closed by any route — the map key, a teleport, a disconnect — it is remembered, for the next
+        // start of the game too, and the texture goes with it.
+        rememberView();
+        dragging = false;
+        lastContinent = continent;
+        Map<String, double[]> views = new java.util.HashMap<>();
+        VIEWS.forEach((each, at) -> views.put(each.name(), new double[]{at.centerX(), at.centerZ(), at.blocksPerPixel()}));
+        BetterLokaClient.config().rememberMap(continent.name(), views);
         highlight.clear();
         fightHighlight.clear();
         super.removed();
@@ -2266,6 +2362,7 @@ public class LokaMapScreen extends Screen implements LokaStyled {
         }
         pendingFightId = null;
         found = null;
+        fallenTown = null;
         selectedNumber = territory.number();
         selected = territory;
         flyTo(new MapSearch.Hit(MapSearch.Kind.TERRITORY, territory.label(), territory, List.of(territory),

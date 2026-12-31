@@ -77,7 +77,12 @@ public final class LokaTown {
      * kept but what a deleted town can no longer be asked for.
      */
     public static LokaTown deleted(String id, String name, String world) {
-        return new LokaTown(id, name, world, null, 0, 0, 0, false, true, 0, -1, null, null,
+        return deleted(id, name, world, null);
+    }
+
+    /** The same with the territory it stood on, which Loka's list of deleted towns still names. */
+    public static LokaTown deleted(String id, String name, String world, String territoryNum) {
+        return new LokaTown(id, name, world, null, 0, 0, 0, false, true, 0, -1, territoryNum, null,
                 List.of(), List.of());
     }
 

@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.betterloka.nametags.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "NameTagMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

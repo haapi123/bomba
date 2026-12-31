@@ -54,7 +54,7 @@ public final class DevDiagnostics {
      */
     public static synchronized java.util.List<com.betterloka.api.model.ScheduledFight> stagedFights(
             com.betterloka.api.LokaApi loka) throws com.betterloka.api.ApiException {
-        if (!"v46".equals(System.getenv("BETTERLOKA_DIAG")) && !"video".equals(System.getenv("BETTERLOKA_DIAG"))) {
+        if (!java.util.Set.of("v46", "video", "calc").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
             return null;
         }
         if (staged == null) {
@@ -122,10 +122,14 @@ public final class DevDiagnostics {
             case "sound" -> soundInput();
             case "boards" -> boardsInput();
             case "theme" -> themeInput();
+            case "calc" -> calcInput();
+            case "minimap" -> minimapInput();
+            case "towns" -> townsInput();
+            case "tags" -> tagsInput();
             default -> {
             }
         }
-        if (java.util.Set.of("locks", "sound", "boards", "theme").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
+        if (java.util.Set.of("locks", "sound", "boards", "theme", "calc", "minimap", "towns", "tags").contains(String.valueOf(System.getenv("BETTERLOKA_DIAG")))) {
             step(2, () -> client().stop());
             ClientTickEvents.END_CLIENT_TICK.register(ignored -> tick());
             return;
@@ -2502,6 +2506,210 @@ public final class DevDiagnostics {
         net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD.getOrCreate(key));
     }
 
+    // --- 0.70: the minimap, the map's key and the player on it ---
+
+    private static String mapView;
+
+    private static String openMapView() {
+        return client().gui.screen() instanceof com.betterloka.gui.LokaMapScreen map ? map.devView() : "no map open";
+    }
+
+    private void minimapInput() {
+        int m = com.mojang.blaze3d.platform.InputConstants.KEY_M;
+        int n = com.mojang.blaze3d.platform.InputConstants.KEY_N;
+        int in = com.mojang.blaze3d.platform.InputConstants.KEY_EQUALS;
+        int out = com.mojang.blaze3d.platform.InputConstants.KEY_MINUS;
+        step(2, () -> {
+            scale(3);
+            BetterLokaClient.config().setMinimapEnabled(true);
+            BetterLokaClient.config().setMinimapZoom(4);
+            BetterLokaClient.map().clear();
+            // Garama's own spawn makes the test world pass for Garama.
+            server("setworldspawn 4382 -60 2097");
+            server("tp @a 4382 -60 2097 60 0");
+        });
+        shot(160, "minimap");
+        step(2, () -> press(in));
+        step(2, () -> press(in));
+        shot(60, "minimap-in");
+        for (int i = 0; i < 6; i++) {
+            step(3, () -> press(out));
+        }
+        step(2, () -> {
+            BetterLokaClient.config().setCoordsHudEnabled(true);
+            BetterLokaClient.config().setCoordsHudPosition(0, 0);
+            BetterLokaClient.map().add(new com.betterloka.map.Waypoint("far", "south", 900, 64, 5000, 0xFF55FF, null));
+        });
+        shot(80, "minimap-out-coords");
+        step(2, () -> check("the zoom is kept: " + BetterLokaClient.config().minimapZoom(), BetterLokaClient.config().minimapZoom() > 6));
+        step(2, () -> press(n));
+        step(3, () -> check("hidden by its key", !BetterLokaClient.config().minimapEnabled()));
+        shot(6, "minimap-hidden");
+        step(2, () -> press(n));
+        step(3, () -> check("shown by its key", BetterLokaClient.config().minimapEnabled()));
+
+        step(2, () -> press(m));
+        shot(100, "map-key-first");
+        step(2, () -> check("opens where the player is: " + openMapView(), openMapView().startsWith("GARAMA")));
+        step(2, () -> realClickAt(((com.betterloka.gui.LokaMapScreen) client().gui.screen()).devMeButton(), com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT));
+        shot(60, "map-key-me");
+        step(2, () -> ((com.betterloka.gui.LokaMapScreen) client().gui.screen()).devSelect(com.betterloka.map.Continent.KALROS));
+        step(40, () -> ((com.betterloka.gui.LokaMapScreen) client().gui.screen()).devSearch("74"));
+        step(60, () -> ((com.betterloka.gui.LokaMapScreen) client().gui.screen()).devZoom(false));
+        shot(40, "map-key-moved");
+        step(2, () -> {
+            mapView = openMapView();
+            realKey(m);
+        });
+        step(3, () -> check("its key closes it", client().gui.screen() == null));
+        step(20, () -> press(m));
+        step(2, () -> check("and opens it the same: " + mapView + " / " + openMapView(), openMapView().equals(mapView)));
+        shot(1, "map-key-again");
+        step(20, () -> realClickAt(((com.betterloka.gui.LokaMapScreen) client().gui.screen()).devMeButton(), com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT));
+        shot(60, "map-key-me-from-kalros");
+        step(2, () -> check("and goes to the player from another continent: " + openMapView(), openMapView().startsWith("GARAMA 438")));
+        step(2, () -> {
+            var helper = new com.betterloka.gui.LokaHelperScreen(null);
+            client().gui.setScreen(helper);
+            helper.devPage("display");
+        });
+        shot(20, "helper-minimap");
+        step(2, () -> {
+            client().gui.setScreen(null);
+            BetterLokaClient.config().setMinimapSize(160);
+            scale(2);
+            server("tp @a 3524 -60 3209 200 0");
+        });
+        shot(80, "minimap-large");
+        step(2, () -> {
+            BetterLokaClient.config().setMinimapSize(100);
+            BetterLokaClient.config().setCoordsHudEnabled(false);
+            BetterLokaClient.map().clear();
+        });
+    }
+
+    /** A key pressed on the open screen, as the keyboard would. */
+    private static void realKey(int key) {
+        client().gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(key, 0, 0));
+    }
+
+    // --- 0.70: the fallen towns and their tiles ---
+
+    private void townsInput() {
+        step(2, () -> {
+            scale(3);
+            client().gui.setScreen(new com.betterloka.gui.TownLoggerScreen(null));
+        });
+        step(1200, () -> { });
+        shot(400, "towns");
+        step(2, () -> BetterLokaClient.townLogger().fallen().forEach(town -> BetterLoka.LOGGER.info("DIAG board fallen {}", town)));
+        step(2, () -> check("every fallen town has a tile", !BetterLokaClient.townLogger().fallen().isEmpty()
+                && BetterLokaClient.townLogger().fallen().stream().allMatch(town -> town.tiles().stream().anyMatch(com.betterloka.towns.FallenTown.Tile::placed))));
+        step(2, () -> realClickAt(((com.betterloka.gui.TownLoggerScreen) client().gui.screen()).devSpot(1), com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT));
+        shot(160, "towns-tile");
+        step(2, () -> check("the map is on the tile: " + openMapView(), openMapView().contains("fallen=Aperture")));
+        step(2, () -> realKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE));
+        step(5, () -> check("and goes back", client().gui.screen() instanceof com.betterloka.gui.TownLoggerScreen));
+        step(5, () -> realClickAt(((com.betterloka.gui.TownLoggerScreen) client().gui.screen()).devSpot(2), com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT));
+        shot(160, "towns-many");
+        step(2, () -> check("all its tiles: " + openMapView(), openMapView().contains("selected=null")));
+        step(2, () -> {
+            scale(4);
+            client().gui.setScreen(new com.betterloka.gui.TownLoggerScreen(null));
+        });
+        shot(20, "towns-scale4");
+    }
+
+    // --- 0.70: the numbers over players' heads, in the jar that has them ---
+
+    private void tagsInput() {
+        step(2, () -> {
+            scale(3);
+            server("tp @a 0 -60 0 0 0");
+            client().gui.setScreen(new com.betterloka.gui.PlayerFinderScreen(null));
+        });
+        shot(20, "tags-finder");
+        for (String name : new String[]{"K/D", "ELO", "Ping"}) {
+            step(3, () -> client().gui.screen().children().stream()
+                    .filter(net.minecraft.client.gui.components.Button.class::isInstance).map(net.minecraft.client.gui.components.Button.class::cast)
+                    .filter(button -> button.getMessage().getString().startsWith(name) && button.getMessage().getString().endsWith("OFF"))
+                    .forEach(button -> realClickAt(new int[]{button.getX() + 5, button.getY() + 5}, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT)));
+        }
+        step(3, () -> type(client().gui.screen(), "haapi"));
+        step(3, () -> click(client().gui.screen(), "Search"));
+        shot(200, "tags-finder-on");
+        step(2, () -> {
+            client().gui.setScreen(null);
+            fakePlayer("haapi", 47, 1);
+            fakePlayer("Rezorie", 210, -1);
+        });
+        shot(120, "tags-world");
+    }
+
+    /** Another player standing in front of the camera, known to the player list with the ping given. */
+    private static void fakePlayer(String name, int ping, double side) {
+        try {
+            var profile = new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes(name.getBytes()), name);
+            var info = new net.minecraft.client.multiplayer.PlayerInfo(profile, false);
+            var latency = info.getClass().getDeclaredField("latency");
+            latency.setAccessible(true);
+            latency.setInt(info, ping);
+            var map = net.minecraft.client.multiplayer.ClientPacketListener.class.getDeclaredField("playerInfoMap");
+            map.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            var players = (java.util.Map<java.util.UUID, net.minecraft.client.multiplayer.PlayerInfo>) map.get(client().getConnection());
+            players.put(profile.id(), info);
+            var player = new net.minecraft.client.player.RemotePlayer(client().level, profile);
+            player.setPos(client().player.getX() + side, client().player.getY(), client().player.getZ() + 4);
+            player.setId(900_000 + ping);
+            client().level.addEntity(player);
+        } catch (ReflectiveOperationException e) {
+            BetterLoka.LOGGER.info("DIAG check FAIL no fake player: {}", e.toString());
+        }
+    }
+
+    // --- 0.70: the calculator in three steps ---
+
+    private void calcInput() {
+        String town = System.getenv().getOrDefault("BETTERLOKA_CALC_TOWN", "Silvermoon");
+        step(2, () -> {
+            scale(Integer.parseInt(System.getenv().getOrDefault("BETTERLOKA_SCALE", "3")));
+            BetterLokaClient.config().setCalculatorTown("");
+            com.betterloka.gui.CalculatorTabs.devSet(com.betterloka.gui.CalculatorTabs.Tab.STRENGTH);
+            client().gui.setScreen(new com.betterloka.gui.LokaCalculatorScreen(null));
+        });
+        shot(160, "calc-empty");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devQuery("s"));
+        shot(10, "calc-suggestions");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devQuery(town));
+        shot(160, "calc-rivals");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devPick(2));
+        step(5, () -> BetterLoka.LOGGER.info("DIAG calc picked: {}", com.betterloka.gui.LokaCalculatorScreen.devState()));
+        shot(5, "calc-picked");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devView("declared"));
+        shot(10, "calc-declared");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devView("series"));
+        shot(10, "calc-series-empty");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devSimulate(5, true));
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devSimulate(2, false));
+        step(5, () -> check("seven fights played: " + com.betterloka.gui.LokaCalculatorScreen.devState(),
+                com.betterloka.gui.LokaCalculatorScreen.devState().contains("simulated=7")));
+        shot(5, "calc-series");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devView("manual"));
+        shot(10, "calc-manual");
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devView("rivals"));
+        step(2, () -> com.betterloka.gui.LokaCalculatorScreen.devBalak(true));
+        shot(10, "calc-balak");
+        step(2, () -> scale(4));
+        shot(10, "calc-scale4");
+        step(2, () -> scale(2));
+        shot(10, "calc-scale2");
+        step(2, () -> {
+            com.betterloka.gui.LokaCalculatorScreen.devSimulate(0, true);
+            com.betterloka.gui.LokaCalculatorScreen.devBalak(false);
+        });
+    }
+
     private void locksInput() {
         var config = BetterLokaClient.config();
         step(2, () -> {
@@ -2692,6 +2900,9 @@ public final class DevDiagnostics {
         shot(20, "boards-menu");
         step(2, () -> client().gui.setScreen(new com.betterloka.gui.LeaderboardScreen(null)));
         shot(100, "boards-ranked-live");
+        if ("ranked".equals(System.getenv("BETTERLOKA_BOARD"))) {
+            return;
+        }
         for (var kind : new com.betterloka.stats.Leaderboards.Kind[] {com.betterloka.stats.Leaderboards.Kind.KILLS,
                 com.betterloka.stats.Leaderboards.Kind.CHARGES, com.betterloka.stats.Leaderboards.Kind.RIVI,
                 com.betterloka.stats.Leaderboards.Kind.ELO}) {

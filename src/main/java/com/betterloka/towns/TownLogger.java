@@ -6,8 +6,6 @@ import com.betterloka.api.LokaApi;
 import com.betterloka.api.model.LokaAlliance;
 import com.betterloka.api.model.LokaTown;
 import com.betterloka.api.model.Territory;
-import com.betterloka.config.BetterLokaConfig;
-import com.betterloka.data.TownCache;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -21,40 +19,46 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Watches who holds every Conquest territory, and reports the towns that have fallen.
+ * Watches for towns falling, and says which ground they stood on.
  *
- * <p>Two things are being told apart. A territory that moves from one living town to another was
- * taken in a fight — ordinary Conquest, and not what this is for. A territory whose holder Loka no
- * longer has a record of means that town was deleted or collapsed, and that is what gets reported,
- * with the continent, the territory number and the beacon coordinates.
+ * <p>Always on, and cheap: twice a minute it asks Loka how many towns it has deleted, which is one
+ * kilobyte. Only when that number moves is everything read again — who holds every territory, the
+ * living towns and the deleted ones — and the town that is on the old list and not on the new one is
+ * the one that fell. Loka publishes no deletion date, so a fall is dated to when it was seen, which is
+ * to within half a minute while the game runs.
  *
- * <p>A town falling is found by watching the living roster: seventy-five towns over four pages,
- * diffed on every sweep, and a town that was on it last time and is not on it now has gone. The
- * count behind it is one kilobyte and is checked every minute, so a fall triggers a poll rather than
- * waiting out the interval. That is the dated answer, and the only one there can be — Loka publishes
- * no deletion date and no deletion order, so a fallen town's date is when it was seen to go.
- *
- * <p>The deleted listing is diffed too, as a backstop for a town that leaves and is replaced between
- * two polls, which leaves the living count unmoved.
- *
- * <p>The dangling claims a dead town leaves are a second, undated source. Loka does not clear a
- * deleted town's territories straight away, so its id sits on them until it does; that finds towns
- * nobody was watching for, which on a fresh install is the whole of the history. It cannot be the
- * only source, though, and used to be: a town whose land Loka had already reclaimed left no trace at
- * all and could never appear.
+ * <p>The claims a dead town leaves are a second, undated source: Loka does not clear them straight
+ * away, so its id sits on them until it does. On a fresh install they are the whole of the history.
  */
 public final class TownLogger {
-    /** The deleted-town roster is forty small requests, and only changes when a town dies. */
-    private static final long DELETED_INDEX_TTL_MILLIS = 60 * 60 * 1000L;
+    /** How often Loka is asked whether a town has fallen, in seconds. */
+    public static final int CHECK_SECONDS = 30;
+
+    /**
+     * How long before everything is read again though the number has not moved: a sweep is most of a
+     * megabyte. The alliances and who holds what ride along with it.
+     */
+    private static final long SWEEP_MILLIS = 60 * 60 * 1000L;
+
+    /** How long the list of deleted towns, forty-odd requests, is good for while its number stands still. */
+    private static final long DELETED_LIST_MILLIS = 12 * 60 * 60 * 1000L;
+
+    /**
+     * How long after the game starts before a sweep nothing asked for. Launching the game already
+     * saturates a connection, and a sweep on top of that makes the first screen anybody opens look
+     * broken.
+     */
+    private static final long GRACE_MILLIS = 5 * 60 * 1000L;
+
+    /** How long a sweep that failed is left alone, so an outage is not met with one every half minute. */
+    private static final long RETRY_MILLIS = 5 * 60 * 1000L;
 
     /** Where a poll has got to, for the screen to show. */
     public enum State {
-        OFF, IDLE, POLLING, FAILED
+        IDLE, POLLING, FAILED
     }
 
     private final LokaApi loka;
-    private final TownCache towns;
-    private final BetterLokaConfig config;
     private final TownLogStore store;
 
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -71,19 +75,26 @@ public final class TownLogger {
     /** Who is allied with whom right now; the history behind it lives in the store. */
     private volatile List<LokaAlliance> alliances = List.of();
     private volatile long deletedTownsLoadedAt;
-    /** How many towns the listing held last time, so a change in it is the signal to re-read. */
+    /** The number of deleted towns Loka gave when they were last read: a change in it is the signal to re-read. */
     private volatile int deletedTownCount;
+    /** The number it gave last. Kept apart from how many were read, which paging can leave one off. */
+    private volatile int deletedTownCountNow = -1;
     /** The towns on the map at the last poll. A town missing from the next one has fallen. */
     private volatile Map<String, LokaTown> livingTowns = Map.of();
 
-    private volatile State state = State.OFF;
+    private volatile State state = State.IDLE;
     private volatile long lastPollAt;
+    /** When Loka was last asked anything about it, a count included. */
+    private volatile long lastCheckAt;
+    private volatile long startedAt;
+    /** Fallen towns asked for one at a time, by id, ahead of the whole list. */
+    private volatile Map<String, LokaTown> lookedUp = Map.of();
+    /** Whether a player is waiting for the sweep under way. */
+    private volatile boolean watched;
     private volatile String lastError;
 
-    public TownLogger(LokaApi loka, TownCache towns, BetterLokaConfig config, TownLogStore store) {
+    public TownLogger(LokaApi loka, TownLogStore store) {
         this.loka = loka;
-        this.towns = towns;
-        this.config = config;
         this.store = store;
     }
 
@@ -95,51 +106,58 @@ public final class TownLogger {
         deletedTownsLoadedAt = store.deletedTownsLoadedAt();
         deletedTownCount = deletedTowns.size();
         livingTowns = store.livingTowns();
-        state = config.townLogEnabled() ? State.IDLE : State.OFF;
-
-        // Five minutes' grace before the first sweep. Launching the game already saturates a
-        // connection, and a sweep on top of that is what makes the first screen anybody opens look
-        // broken; nothing here is urgent enough to justify it.
-        scheduler.scheduleWithFixedDelay(this::tick, 5 * 60, 60, TimeUnit.SECONDS);
+        startedAt = System.currentTimeMillis();
+        scheduler.scheduleWithFixedDelay(this::tick, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS);
     }
 
     private void tick() {
-        if (!config.townLogEnabled()) {
-            state = State.OFF;
-            return;
-        }
-        if (state == State.OFF) {
-            state = State.IDLE;
-        }
-        long due = config.townLogIntervalMinutes() * 60_000L;
-        if (System.currentTimeMillis() - lastPollAt >= due || townCountMoved()) {
+        long now = System.currentTimeMillis();
+        long rested = lastPollAt == 0 ? now - startedAt - GRACE_MILLIS : now - lastPollAt - SWEEP_MILLIS;
+        if (rested >= 0 || townFell()) {
             poll();
         }
     }
 
     /**
-     * Whether the number of towns has changed since the last poll.
+     * Whether the number of deleted towns has moved since they were last read.
      *
-     * <p>One kilobyte, checked every minute, against waiting out a thirty-minute interval to find
-     * out that a town fell twenty-nine minutes ago. It is the whole reason a fall can be dated
-     * closely at all — Loka publishes no deletion time, so the date is only ever as good as how soon
-     * the disappearance was noticed.
+     * <p>A town falling changes nothing in the territories, whose claims keep the same id, so this
+     * number is the signal that one has. A log with nothing in it yet has nothing to compare against
+     * and waits for the first sweep.
      */
-    private boolean townCountMoved() {
-        if (livingTowns.isEmpty()) {
+    private boolean townFell() {
+        if (deletedTowns.isEmpty()) {
             return false;
         }
         try {
-            int count = loka.countTowns();
-            return count >= 0 && count != livingTowns.size();
+            int count = loka.countDeletedTowns();
+            lastCheckAt = System.currentTimeMillis();
+            boolean resting = state == State.FAILED && lastCheckAt - lastPollAt < RETRY_MILLIS;
+            return count >= 0 && count != deletedTownCount && !resting;
         } catch (ApiException e) {
-            BetterLoka.LOGGER.debug("Could not count towns", e);
+            BetterLoka.LOGGER.debug("Could not count the deleted towns", e);
             return false;
         }
     }
 
+    /** How long after a look the button that asks for another rests, so it cannot be held down on Loka. */
+    private static final long CHECK_REST_MILLIS = 10_000;
+
+    /** Whether a look can be asked for: none is under way, and the last one is a few seconds old. */
+    public boolean canCheck() {
+        return !polling.get() && System.currentTimeMillis() - lastPollAt >= CHECK_REST_MILLIS;
+    }
+
+    /** Looks at everything because the player asked, ahead of whatever else the mod reads in the background. */
+    public void checkNow() {
+        if (canCheck()) {
+            watched = true;
+            poll();
+        }
+    }
+
     /** Runs a sweep now, off the render thread. Does nothing if one is already running. */
-    public void poll() {
+    private void poll() {
         if (!polling.compareAndSet(false, true)) {
             return;
         }
@@ -159,49 +177,112 @@ public final class TownLogger {
                 BetterLoka.LOGGER.warn("[betterloka] territory sweep failed", e);
             } finally {
                 lastPollAt = System.currentTimeMillis();
+                lastCheckAt = lastPollAt;
+                watched = false;
                 polling.set(false);
             }
         });
     }
 
+    /** Something asked of Loka, ahead of the queue or in it. */
+    private interface Question<T> {
+        T ask(boolean background) throws ApiException;
+    }
+
+    /**
+     * Asks ahead of the queue while a player is waiting. Once Loka refuses that, which is its way of
+     * saying it was asked too much, the rest of the sweep waits its turn with everything else.
+     */
+    private <T> T ask(Question<T> question) throws ApiException {
+        if (watched) {
+            try {
+                return question.ask(false);
+            } catch (ApiException e) {
+                watched = false;
+            }
+        }
+        return question.ask(true);
+    }
+
     private void sweep() throws ApiException {
+        // The fall first, with the land the town held at the last look: once it is gone that is the only
+        // record of all of it. Written down before anything else can fail, because the roster has moved
+        // on and it would not be seen again.
+        List<TownLogEvent> fell = vanishedFromTheMap();
+        store.record(snapshot, fell, deletedTowns, deletedTownsLoadedAt);
+
         Map<String, Territory> now = new LinkedHashMap<>();
         for (String world : LokaApi.CONQUEST_WORLDS) {
-            for (Territory territory : loka.fetchTerritories(world)) {
+            for (Territory territory : ask(background -> loka.fetchTerritories(world, background))) {
                 now.put(territory.key(), territory);
             }
         }
         if (now.isEmpty()) {
             throw new ApiException("The territory sweep came back empty", false);
         }
-
-        List<TownLogEvent> fell = new ArrayList<>(vanishedFromTheMap());
-        fell.addAll(refreshDeletedTowns());
+        snapshot = now;
+        lookUpTheUnknown(now);
+        store.record(now, fallenTowns(now), deletedTowns, deletedTownsLoadedAt);
         refreshAlliances();
 
-        List<TownLogEvent> events = new ArrayList<>();
-        // A town appearing in Loka's deleted listing is the town falling, and is dated when it was
-        // seen to happen. The dangling-claim sweep below is the separate question of whose land is
-        // still lying about, and its events carry no date worth reading.
-        events.addAll(fell);
-        events.addAll(fallenTowns(now));
-        events.addAll(handovers(now));
-
-        snapshot = now;
-        store.record(now, events, deletedTowns, deletedTownsLoadedAt);
+        // Last, because it is long and in no hurry: every town on show already has its ground.
+        state = State.IDLE;
+        List<TownLogEvent> late = refreshDeletedTowns();
+        late.addAll(fallenTowns(now));
+        store.record(now, late, deletedTowns, deletedTownsLoadedAt);
         BetterLoka.LOGGER.info("[betterloka] town sweep: {} territories, {} deleted towns on record,"
-                        + " {} events kept, newest fallen {}",
-                now.size(), deletedTowns.size(), events.size(), newestFallenText());
+                        + " {} just fallen, newest {}",
+                now.size(), deletedTowns.size(), fell.size(), newestFallenText());
+    }
+
+    /** At most this many towns are asked for by name in one sweep; the list of deleted towns has the rest. */
+    private static final int LOOK_UPS = 15;
+
+    /**
+     * Asks for the fallen towns whose ground is not known yet, one request each: those in the log, then
+     * those a territory still names. On a fresh install the list of deleted towns is forty-odd pages
+     * behind everything else, and this is what puts a place on the cards before it.
+     */
+    private void lookUpTheUnknown(Map<String, Territory> now) {
+        java.util.Set<String> unknown = new java.util.LinkedHashSet<>();
+        store.events().forEach(event -> unknown.add(event.townId()));
+        if (!livingTowns.isEmpty()) {
+            now.values().forEach(territory -> unknown.add(territory.townId()));
+        }
+        unknown.removeIf(id -> id == null || id.isBlank() || livingTowns.containsKey(id)
+                || known().containsKey(id) && known().get(id).territoryNum() != null);
+        Map<String, LokaTown> found = new HashMap<>(lookedUp);
+        try {
+            for (String id : unknown.stream().limit(LOOK_UPS).toList()) {
+                LokaTown town = ask(background -> loka.fetchTown(id, background));
+                if (town != null && town.deleted()) {
+                    found.put(id, town);
+                }
+            }
+        } catch (ApiException e) {
+            BetterLoka.LOGGER.debug("Could not look up a fallen town", e);
+        }
+        lookedUp = Map.copyOf(found);
+    }
+
+    /** Every deleted town known: Loka's list, and the ones asked for before it was read. */
+    private Map<String, LokaTown> known() {
+        if (lookedUp.isEmpty()) {
+            return deletedTowns;
+        }
+        Map<String, LokaTown> all = new HashMap<>(deletedTowns);
+        all.putAll(lookedUp);
+        return all;
     }
 
     /** The newest fallen town and its date, for the diagnostic line. */
     private String newestFallenText() {
-        List<TownLogEvent> fallen = newestFirst(fallen());
+        List<FallenTown> fallen = fallen();
         if (fallen.isEmpty()) {
             return "none";
         }
-        TownLogEvent newest = fallen.get(0);
-        return newest.townName() + " @ " + java.time.Instant.ofEpochMilli(newest.at());
+        FallenTown newest = fallen.get(0);
+        return newest.name() + " @ " + java.time.Instant.ofEpochMilli(newest.at());
     }
 
     /**
@@ -212,38 +293,9 @@ public final class TownLogger {
      */
     private List<TownLogEvent> fallenTowns(Map<String, Territory> now) {
         List<TownLogEvent> events = new ArrayList<>();
-        for (FallenTowns.Fallen fallen : FallenTowns.detect(now.values(), deletedTowns)) {
+        for (FallenTowns.Fallen fallen : FallenTowns.detect(now.values(), known())) {
             for (Territory territory : fallen.territories()) {
-                events.add(TownLogEvent.of(TownLogEvent.Kind.TOWN_FELL, territory,
-                        fallen.town().id(), fallen.town().name(), null));
-            }
-        }
-        return events;
-    }
-
-    /** What changed hands since the last sweep. */
-    private List<TownLogEvent> handovers(Map<String, Territory> now) {
-        Map<String, Territory> before = snapshot;
-        List<TownLogEvent> events = new ArrayList<>();
-        if (before.isEmpty()) {
-            // Nothing to compare against yet; this sweep becomes the baseline.
-            return events;
-        }
-        for (Map.Entry<String, Territory> entry : now.entrySet()) {
-            Territory was = before.get(entry.getKey());
-            Territory is = entry.getValue();
-            if (was == null || java.util.Objects.equals(was.townId(), is.townId())) {
-                continue;
-            }
-            if (was.isOwned() && is.isOwned()) {
-                events.add(TownLogEvent.of(TownLogEvent.Kind.CAPTURED, is, was.townId(),
-                        nameOf(was.townId()), nameOf(is.townId())));
-            } else if (was.isOwned()) {
-                events.add(TownLogEvent.of(TownLogEvent.Kind.RELEASED, is, was.townId(),
-                        nameOf(was.townId()), null));
-            } else {
-                events.add(TownLogEvent.of(TownLogEvent.Kind.CLAIMED, is, is.townId(),
-                        nameOf(is.townId()), null));
+                events.add(TownLogEvent.of(territory, fallen.town().id(), fallen.town().name()));
             }
         }
         return events;
@@ -267,9 +319,11 @@ public final class TownLogger {
             Map<String, String> names = new HashMap<>();
             for (LokaAlliance alliance : found) {
                 for (String townId : alliance.townIds()) {
-                    String name = towns.nameOf(townId);
-                    if (name != null) {
-                        names.put(townId, name);
+                    // From the roster this same sweep read: asking for sixty names one by one, ahead of
+                    // the queue, spent all Loka allows and left the rest of the sweep refused.
+                    LokaTown town = livingTowns.get(townId);
+                    if (town != null && town.name() != null) {
+                        names.put(townId, town.name());
                     }
                 }
             }
@@ -300,14 +354,6 @@ public final class TownLogger {
     }
 
     /**
-     * Reloads the deleted-town listing when it has gone stale.
-     *
-     * <p>Time is the only trigger available: a town dying changes nothing in the territory data — the
-     * id stays exactly where it was — so there is no cheaper signal to watch. Forty small requests an
-     * hour is the price of naming a town within the hour it fell, and the screen has a button for
-     * when that is not soon enough.
-     */
-    /**
      * The towns that were on the map last poll and are not on it now.
      *
      * <p>This is the question the module is actually asking — is this town still there — and the
@@ -323,7 +369,7 @@ public final class TownLogger {
     private List<TownLogEvent> vanishedFromTheMap() {
         Map<String, LokaTown> now;
         try {
-            now = loka.fetchLivingTowns();
+            now = ask(loka::fetchLivingTowns);
         } catch (ApiException e) {
             lastError = e.getMessage();
             BetterLoka.LOGGER.warn("[betterloka] could not read the living town roster", e);
@@ -344,22 +390,28 @@ public final class TownLogger {
         }
 
         List<TownLogEvent> gone = new ArrayList<>();
+        Map<String, LokaTown> dead = new HashMap<>(deletedTowns);
         for (Map.Entry<String, LokaTown> entry : before.entrySet()) {
             if (!now.containsKey(entry.getKey())) {
-                LokaTown town = entry.getValue();
-                gone.add(TownLogEvent.townDeleted(town.id(), town.name(), town.world()));
+                dead.put(entry.getKey(), entry.getValue());
+                gone.addAll(FallenTown.eventsFor(entry.getValue(), snapshot.values()));
             }
         }
         if (!gone.isEmpty()) {
-            BetterLoka.LOGGER.info("[betterloka] {} town(s) left the map since the last poll: {}",
-                    gone.size(), gone.stream().map(TownLogEvent::townName).toList());
+            if (!deletedTowns.isEmpty()) {
+                // The roster names the ground each stood on, so nothing has to wait for Loka's own list.
+                deletedTowns = Map.copyOf(dead);
+            }
+            BetterLoka.LOGGER.info("[betterloka] left the map since the last poll: {}",
+                    gone.stream().map(TownLogEvent::townName).distinct().toList());
         }
         return gone;
     }
 
+    /** Reads the deleted towns again, and reports the ones that were not among them last time. */
     private List<TownLogEvent> refreshDeletedTowns() {
         if (!deletedListChanged()) {
-            return List.of();
+            return new ArrayList<>();
         }
         try {
             Map<String, LokaTown> deleted = new HashMap<>();
@@ -372,22 +424,21 @@ public final class TownLogger {
                 BetterLoka.LOGGER.warn(
                         "[betterloka] the deleted-town listing came back empty; keeping the {} we had",
                         deletedTowns.size());
-                return List.of();
+                return new ArrayList<>();
             }
 
             List<TownLogEvent> fell = newlyDeleted(deleted);
             deletedTowns = Map.copyOf(deleted);
             deletedTownsLoadedAt = System.currentTimeMillis();
-            deletedTownCount = deleted.size();
+            deletedTownCount = deletedTownCountNow >= 0 ? deletedTownCountNow : deleted.size();
             BetterLoka.LOGGER.info(
                     "[betterloka] deleted towns refreshed: {} on record, {} fell since the last poll",
                     deleted.size(), fell.size());
             return fell;
         } catch (ApiException e) {
             // Loudly: a listing that silently stops refreshing is exactly how this went unnoticed.
-            lastError = e.getMessage();
             BetterLoka.LOGGER.warn("[betterloka] could not refresh the deleted town list", e);
-            return List.of();
+            return new ArrayList<>();
         }
     }
 
@@ -400,18 +451,19 @@ public final class TownLogger {
      * unchanged.
      */
     private boolean deletedListChanged() {
-        if (deletedTowns.isEmpty()) {
-            return true;
-        }
         try {
-            int count = loka.countDeletedTowns();
+            int count = ask(loka::countDeletedTowns);
+            deletedTownCountNow = count;
+            if (deletedTowns.isEmpty()) {
+                return true;
+            }
             if (count >= 0 && count != deletedTownCount) {
                 return true;
             }
         } catch (ApiException e) {
             BetterLoka.LOGGER.debug("Could not count deleted towns", e);
         }
-        return System.currentTimeMillis() - deletedTownsLoadedAt > DELETED_INDEX_TTL_MILLIS;
+        return deletedTowns.isEmpty() || System.currentTimeMillis() - deletedTownsLoadedAt > DELETED_LIST_MILLIS;
     }
 
     /**
@@ -429,13 +481,12 @@ public final class TownLogger {
         if (deletedTowns.isEmpty()) {
             BetterLoka.LOGGER.info("[betterloka] first deleted-town listing: {} towns taken as the "
                     + "baseline, none reported as having just fallen", deleted.size());
-            return List.of();
+            return new ArrayList<>();
         }
         List<TownLogEvent> fell = new ArrayList<>();
         for (Map.Entry<String, LokaTown> entry : deleted.entrySet()) {
             if (!deletedTowns.containsKey(entry.getKey())) {
-                LokaTown town = entry.getValue();
-                fell.add(TownLogEvent.townDeleted(town.id(), town.name(), town.world()));
+                fell.addAll(FallenTown.eventsFor(entry.getValue(), snapshot.values()));
             }
         }
         return fell;
@@ -449,50 +500,9 @@ public final class TownLogger {
         }
     }
 
-    private String nameOf(String townId) {
-        LokaTown dead = deletedTowns.get(townId);
-        if (dead != null) {
-            return dead.name();
-        }
-        String name = towns.nameOf(townId);
-        return name != null ? name : townId;
-    }
-
-    /**
-     * The towns that have fallen, one row each.
-     *
-     * <p>Two sources, and the order between them matters. A town seen to appear in Loka's deleted
-     * listing is dated when that happened, and those come first. Behind them are the towns found by
-     * the claims they left dangling, which have no honest date — they were already gone when the mod
-     * first looked — but are worth showing, because on a fresh install they are the only history
-     * there is.
-     *
-     * <p>One entry per town: a town that left six territories behind used to be six rows.
-     */
-    public List<TownLogEvent> fallen() {
-        Map<String, TownLogEvent> byTown = new LinkedHashMap<>();
-        for (TownLogEvent event : store.events()) {
-            if (!event.kind().isTownGone()) {
-                continue;
-            }
-            TownLogEvent held = byTown.get(event.townId());
-            // A dated sighting beats a standing claim, and the earliest sighting beats a later one.
-            if (held == null
-                    || (!held.hasTerritory() == !event.hasTerritory() && event.at() < held.at())
-                    || (held.hasTerritory() && !event.hasTerritory())) {
-                byTown.put(event.townId(), event);
-            }
-        }
-        return List.copyOf(byTown.values());
-    }
-
-    /** Whether a fallen town was watched falling, or merely found already gone. */
-    public boolean wasSeenFalling(TownLogEvent event) {
-        return !event.hasTerritory();
-    }
-
-    public List<TownLogEvent> events() {
-        return store.events();
+    /** The towns that have fallen, newest first, each with the ground it stood on. */
+    public List<FallenTown> fallen() {
+        return FallenTown.of(store.events(), known(), snapshot);
     }
 
     /**
@@ -511,18 +521,6 @@ public final class TownLogger {
             }
         }
         return null;
-    }
-
-    /** Territories nobody holds — where a fallen town's land ends up once Loka clears it. */
-    public List<Territory> unowned() {
-        List<Territory> free = new ArrayList<>();
-        for (Territory territory : snapshot.values()) {
-            if (!territory.isOwned()) {
-                free.add(territory);
-            }
-        }
-        free.sort(Comparator.comparing(Territory::world).thenComparing(t -> numberOf(t.num())));
-        return free;
     }
 
     /** The territories one town currently holds. */
@@ -552,44 +550,26 @@ public final class TownLogger {
         return state;
     }
 
-    public long lastPollAt() {
-        return lastPollAt;
+    /** When Loka was last asked, or 0 if it has not been yet this session. */
+    public long lastCheckAt() {
+        return lastCheckAt;
+    }
+
+    /** Whether Loka's list of deleted towns, and so the ground each stood on, has been read. */
+    public boolean seatsKnown() {
+        return deletedTownsLoadedAt != 0;
+    }
+
+    /** Whether everything has been read since the game started. */
+    public boolean swept() {
+        return lastPollAt != 0;
     }
 
     public String lastError() {
         return lastError;
     }
 
-    public int territoryCount() {
-        return snapshot.size();
-    }
-
-    public int deletedTownCount() {
-        return deletedTowns.size();
-    }
-
-    /** Drops the saved log, keeping the current sweep as the new baseline. */
-    public void clear() {
-        store.clearEvents();
-    }
-
     public void stop() {
         scheduler.shutdownNow();
-    }
-
-    /** @return the events, newest first. */
-    /**
-     * Newest first, by when it happened.
-     *
-     * <p>This used to reverse the list instead of sorting it, which put it in whatever order the
-     * events had been appended — and the first sweep appends every standing fallen town at once, in
-     * the alphabetical order {@link FallenTowns#detect} returns them in. So "newest" was really
-     * "last alphabetically", which is how a town that fell two days ago sat above one that fell
-     * today. Sorted on the timestamp, and stable, so events from one sweep keep their own order.
-     */
-    public static List<TownLogEvent> newestFirst(List<TownLogEvent> events) {
-        List<TownLogEvent> ordered = new ArrayList<>(events);
-        ordered.sort(Comparator.comparingLong(TownLogEvent::at).reversed());
-        return ordered;
     }
 }

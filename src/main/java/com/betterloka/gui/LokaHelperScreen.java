@@ -567,6 +567,21 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         }
     }
 
+    private static int minimapSizeIndex() {
+        int index = 0;
+        for (int i = 0; i < BetterLokaConfig.MINIMAP_SIZES.length; i++) {
+            if (BetterLokaConfig.MINIMAP_SIZES[i] <= config().minimapSize()) {
+                index = i;
+            }
+        }
+        return index;
+    }
+
+    private static void stepMinimapSize(int by) {
+        int count = BetterLokaConfig.MINIMAP_SIZES.length;
+        config().setMinimapSize(BetterLokaConfig.MINIMAP_SIZES[Math.floorMod(minimapSizeIndex() + by, count)]);
+    }
+
     private int drawDisplay(GuiGraphicsExtractor context, int x, int y, int w) {
         y += pageHeader(context, x, y, w, Component.translatable("betterloka.helper.nav.display"),
                 Component.translatable("betterloka.helper.page.display"));
@@ -580,6 +595,28 @@ public class LokaHelperScreen extends Screen implements LokaStyled {
         button(context, x + w - 8 - SWITCH_W - 6 - moveW, y + (h - CONTROL_H) / 2, moveW, CONTROL_H, move, false,
                 () -> this.minecraft.gui.setScreen(new CoordsHudPositionScreen(this)));
         y += h + GAP;
+
+        int sizeW = 58;
+        h = card(context, x, y, w, new ItemStack(Items.FILLED_MAP), Component.translatable("betterloka.helper.minimap_card"),
+                Component.translatable("betterloka.helper.minimap_desc"), null, SWITCH_W + 6 + sizeW, false);
+        boolean mini = config().minimapEnabled();
+        toggleRight(context, x, y, w, h, "minimap", mini, () -> config().setMinimapEnabled(!config().minimapEnabled()));
+        picker(context, x + w - 8 - SWITCH_W - 6 - sizeW, y + (h - CONTROL_H) / 2, sizeW,
+                String.valueOf(minimapSizeIndex() + 1), mini,
+                () -> stepMinimapSize(-1), () -> stepMinimapSize(1));
+        y += h + GAP;
+
+        for (var row : java.util.List.of(
+                java.util.Map.entry("minimap_key", BetterLokaClient.minimapKey()),
+                java.util.Map.entry("minimap_in", BetterLokaClient.minimapInKey()),
+                java.util.Map.entry("minimap_out", BetterLokaClient.minimapOutKey()),
+                java.util.Map.entry("map_key", BetterLokaClient.lokaMapKey()))) {
+            int boxW = listening == row.getValue() ? 82 : 64;
+            h = card(context, x, y, w, new ItemStack(Items.TRIPWIRE_HOOK), Component.translatable("betterloka.helper." + row.getKey() + "_card"),
+                    Component.translatable("betterloka.helper." + row.getKey() + "_desc"), null, boxW, false);
+            keyBox(context, x + w - 8 - boxW, y + (h - CONTROL_H) / 2, boxW, row.getValue());
+            y += h + GAP;
+        }
 
         int keyW = listening == BetterLokaClient.coordsPositionKey() ? 82 : 64;
         h = card(context, x, y, w, new ItemStack(Items.TRIPWIRE_HOOK), Component.translatable("betterloka.helper.coords_key_card"),
