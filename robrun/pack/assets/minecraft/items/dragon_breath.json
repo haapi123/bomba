@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:serum","model":{"type":"minecraft:model","model":"robrun:item/serum"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/dragon_breath"}}}

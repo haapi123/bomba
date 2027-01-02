@@ -1,0 +1,60 @@
+# ============ ROB RUN ============
+
+# Świat gry. Plugin sam go stworzy i zbuduje miasto przy pierwszym uruchomieniu.
+world: rob_run
+auto-build: true
+# Każdy gracz po wejściu na serwer ląduje od razu w grze.
+teleport-on-join: true
+daylight-cycle: true
+
+# Paczka zasobów (TXT): tekstury broni, aut, sejfów i menu.
+resource-pack:
+  enabled: true
+  # true = bez paczki nie da się grać
+  required: false
+  # Plugin sam rozdaje paczkę na tym porcie — musi być otwarty na serwerze (TCP).
+  port: 8163
+  # Publiczny adres serwera. Puste = adres, pod którym gracz wszedł.
+  host: ""
+  # Hosting nie daje drugiego portu? Wrzuć plik plugins/RobRun/RobRun-TXT.zip np. na mc-packs.net
+  # i wklej tu bezpośredni link.
+  url: ""
+
+# Rajd federalny: co ile dni majątek zamienia się w autorytet (0 = nigdy).
+wipe-days: 7
+
+# Ile sekund leżysz obezwładniony, zanim umrzesz.
+downed-seconds: 30
+
+robbery:
+  # 0.5 = dwa razy szybsze otwieranie i wiercenie
+  time-multiplier: 1.0
+  # Czas powrotu łupu (sklepy 5 min, średnie 8 min, duże 15 min)
+  respawn-multiplier: 1.0
+  # Po ilu sekundach pracownik dodzwoni się na policję
+  staff-call-seconds: 10
+
+police:
+  max-officers: 4
+  # Procent wartości skonfiskowanego łupu dla policjanta
+  loot-percent: 25
+  jail-seconds: 60
+  # Czas w kajdankach na negocjowanie łapówki
+  cuff-seconds: 15
+
+economy:
+  lenny-laundry-fee: 15
+
+raid:
+  decoder-seconds: 12
+  open-minutes: 6
+
+production:
+  grow-minutes: 60
+  reactor-minutes: 60
+  workbench-minutes: 30
+  laundry-per-minute: 5000
+
+events:
+  # Średnio co ile minut haker podaje cynk o bankomacie
+  atm-minutes: 15

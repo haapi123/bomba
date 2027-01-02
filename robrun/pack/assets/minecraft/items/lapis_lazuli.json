@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:necklace","model":{"type":"minecraft:model","model":"robrun:item/necklace"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/lapis_lazuli"}}}

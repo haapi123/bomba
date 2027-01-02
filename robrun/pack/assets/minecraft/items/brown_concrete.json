@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:car_van","model":{"type":"minecraft:model","model":"robrun:item/car_van"}}],"fallback":{"type":"minecraft:model","model":"minecraft:block/brown_concrete"}}}

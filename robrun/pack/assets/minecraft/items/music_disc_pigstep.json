@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:platinum_disc","model":{"type":"minecraft:model","model":"robrun:item/platinum_disc"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/music_disc_pigstep"}}}

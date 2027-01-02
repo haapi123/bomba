@@ -1,0 +1,49 @@
+plugins {
+    id 'java'
+}
+
+group = 'pl.robrun'
+version = project.plugin_version
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${paper_version}"
+    testImplementation "io.papermc.paper:paper-api:${paper_version}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+// Paczka zasobów (TXT): pliki z pack/ trafiają do jednego ZIP-a. Ten sam ZIP siedzi w środku jara,
+// a plugin sam go rozdaje graczom.
+def packZip = tasks.register('packZip', Zip) {
+    from 'pack'
+    archiveFileName = 'RobRun-TXT.zip'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('plugin.yml') { expand version: inputs.properties.version }
+    from packZip
+}
+
+jar { archiveBaseName = 'RobRun' }
+test {
+    useJUnitPlatform()
+    testLogging { events 'failed'; exceptionFormat 'short' } }

@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:drill","model":{"type":"minecraft:model","model":"robrun:item/drill"}}],"fallback":{"type":"minecraft:model","model":"minecraft:block/grindstone"}}}

@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:car_spark","model":{"type":"minecraft:model","model":"robrun:item/car_spark"}}],"fallback":{"type":"minecraft:model","model":"minecraft:block/yellow_concrete"}}}

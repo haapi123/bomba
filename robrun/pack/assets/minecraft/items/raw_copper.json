@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:watch","model":{"type":"minecraft:model","model":"robrun:item/watch"}},{"when":"robrun:polex","model":{"type":"minecraft:model","model":"robrun:item/polex"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/raw_copper"}}}

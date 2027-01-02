@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:wallet","model":{"type":"minecraft:model","model":"robrun:item/wallet"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/leather"}}}

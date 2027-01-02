@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:up_fan","model":{"type":"minecraft:model","model":"robrun:item/up_fan"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/feather"}}}

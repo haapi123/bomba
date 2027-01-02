@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:badge_sgt","model":{"type":"minecraft:model","model":"robrun:item/badge_sgt"}},{"when":"robrun:old_phone","model":{"type":"minecraft:model","model":"robrun:item/old_phone"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/iron_ingot"}}}

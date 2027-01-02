@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:drone_controller","model":{"type":"minecraft:model","model":"robrun:item/drone_controller"}}],"fallback":{"type":"minecraft:model","model":"minecraft:block/daylight_detector"}}}

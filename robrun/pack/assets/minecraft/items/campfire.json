@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:field_stove","model":{"type":"minecraft:model","model":"robrun:item/field_stove"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/campfire"}}}

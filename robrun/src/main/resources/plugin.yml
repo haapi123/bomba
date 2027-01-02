@@ -1,0 +1,27 @@
+name: RobRun
+version: '${version}'
+main: pl.robrun.RobRunPlugin
+api-version: '1.21.11'
+description: Napady, pościgi i bazy w stylu ROB RUN na przedmiotach z Minecrafta.
+commands:
+  rr:
+    description: Telefon — główne menu gry
+    usage: /rr [dom|pomoc]
+    aliases: [robrun]
+  maska:
+    description: Zakłada kominiarkę
+  poddaj:
+    description: Poddajesz się policji
+  ekipa:
+    description: Ekipa do 3 osób
+    aliases: [party]
+  klan:
+    description: Klan do 100 osób
+    aliases: [clan]
+  rra:
+    description: Komendy administratora
+    permission: robrun.admin
+permissions:
+  robrun.admin:
+    description: Komendy /rra i budowanie w trybie kreatywnym
+    default: op

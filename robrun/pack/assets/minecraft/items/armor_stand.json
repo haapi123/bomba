@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,"cases":[{"when":"robrun:figure","model":{"type":"minecraft:model","model":"robrun:item/figure"}},{"when":"robrun:maiden_statue","model":{"type":"minecraft:model","model":"robrun:item/maiden_statue"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/armor_stand"}}}
